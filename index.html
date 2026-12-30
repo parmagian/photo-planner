@@ -48,6 +48,7 @@ html,body{overflow:hidden;width:100%}
 <header id="info">
   <canvas id="moonIcon" width="88" height="88" aria-label="Moon phase"></canvas>
   <div id="rows"></div>
+  <button id="tInfo" class="tog" aria-controls="rows"></button>
 </header>
 
 <style>
@@ -139,7 +140,9 @@ html,body{overflow:hidden;width:100%}
 .chip input[type=range]{width:130px;accent-color:var(--sun)}
 .chip .v{display:flex;align-items:center;gap:6px;font-family:var(--disp);font-weight:600;color:var(--sun)}
 </style>
+<button id="gearBar" aria-controls="gear"><b>Camera</b><span id="gearSum"></span><i>Show ▾</i></button>
 <section id="gear">
+  <button id="tGear" class="chip" aria-controls="gear"><label>Section</label><span class="v">Hide ▴</span></button>
   <div class="chip"><label for="cam">Camera</label><select id="cam"></select></div>
   <div class="chip"><label for="focal">Focal length</label><div class="v"><input id="focal" type="number" min="4" max="1200" step="1"> mm</div></div>
   <div class="chip"><label for="orient">Frame</label><button id="orient">Landscape</button></div>
@@ -168,6 +171,7 @@ html,body{overflow:hidden;width:100%}
     <span id="clock"></span>
     <select id="tz" aria-label="Time zone"></select>
     <span class="sp"></span>
+    <button id="tGraph" aria-controls="graph"></button>
     <button id="now">Now</button>
     <button id="dPrev" aria-label="Previous day">&lsaquo;</button>
     <input id="date" type="date" aria-label="Date">
@@ -216,6 +220,21 @@ body{font-weight:500}
 #when button,#when input,#when select{border-radius:999px;padding:6px 12px;font-weight:700;background:var(--panel);font-size:13.5px}
 #when #play{background:var(--acc);border-color:var(--acc);color:var(--accInk);padding:6px 16px}
 #when select option{color:var(--ink)}
+.tog{position:absolute;right:10px;bottom:5px;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-size:11px;color:var(--ink);padding:0}
+#sub{padding-right:34px}
+#info.min .tog{position:static;flex:none}
+#info.min #rows>*:nth-child(n+4),#info.min #moonIcon{display:none}
+#info.min{padding-top:6px;padding-bottom:6px}
+#gearBar{display:none;align-items:center;gap:10px;width:100%;border:0;border-top:1px solid var(--line);background:var(--bg);padding:8px 14px;font-size:13px;font-weight:600;color:var(--mute);text-align:left}
+#gearBar b{color:var(--ink);font-weight:800}
+#gearBar span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--acc);font-weight:700}
+#gearBar i{font-style:normal;font-weight:700}
+body.gearMin #gear{display:none}
+body.gearMin #gearBar{display:flex}
+#tGear{cursor:pointer;text-align:left}
+#tGear .v{color:var(--mute);font-size:14px}
+body.graphMin #graph{display:none}
+body.graphMin #timebar{padding-top:2px}
 @media (max-width:480px){#rows{font-size:13px}#hud{font-size:11px;white-space:normal;border-radius:14px}
   #mapPane .float[style*="right"]{flex-direction:column;align-items:flex-end}
   .fb{padding:7px 12px;font-size:13px}
@@ -239,7 +258,7 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 /* ============================== state ============================== */
 const CAMS=[["ff","Full frame",36,24],["apsc","APS-C (Sony, Nikon, Fuji)",23.5,15.6],["apscc","APS-C (Canon)",22.3,14.9],["mft","Micro Four Thirds",17.3,13],["one","1-inch",13.2,8.8],["phone","Phone main camera",9.8,7.3]];
 const PRESETS=[["Haleakal\u0101 summit",20.7097,-156.2533],["Mauna Kea summit",19.8206,-155.4681],["Diamond Head, O\u02bbahu",21.2620,-157.8060],["K\u012blauea caldera",19.4203,-155.2880],["Waimea Canyon, Kaua\u02bbi",22.0717,-159.6617]];
-const S={lat:20.7135,lon:-156.2499,tlat:null,tlon:null,t:0,cam:"apsc",focal:16,portrait:false,az:60,pitch:-7,eye:1.6,layer:"auto",mode:"pin",tz:"auto",zoom:12.2,clat:20.716,clon:-156.215,paths:true,labels:true,orbAz:200,orbTilt:28,orbDist:9000};
+const S={lat:20.7135,lon:-156.2499,tlat:null,tlon:null,t:0,cam:"apsc",focal:16,portrait:false,az:60,pitch:-7,eye:1.6,layer:"auto",mode:"pin",tz:"auto",zoom:12.2,clat:20.716,clon:-156.215,paths:true,labels:true,showInfo:true,showGear:true,showGraph:true,orbAz:200,orbTilt:28,orbDist:9000};
 let fresh=true;
 function restore(o){ if(!o||typeof o!=="object")return; for(const k in S) if(k in o && (typeof o[k]===typeof S[k] || ((k==="tlat"||k==="tlon")&&(o[k]===null||typeof o[k]==="number")))){ S[k]=o[k]; fresh=false; } }
 try{ restore(JSON.parse(localStorage.getItem("planner.v1"))); }catch(e){}
@@ -627,8 +646,14 @@ function setTime(t){ S.t=t; if(dayStart(t)!==D.day0){ computeDay(); G.paths(); }
 function pinMoved(done){ computeDay(); renderInfo(); renderClock(); renderGeo(); mapDirty=true; graphDirty=true; if(done!==false){ G.update(); G.paths(); queueTerrain(); save(); } }
 function setPin(lat,lon,center){ S.lat=clamp(lat,-84,84); S.lon=mod(lon+180,360)-180; if(center){ S.clat=S.lat; S.clon=S.lon; } pinMoved(true); }
 function targetMoved(){ renderGeo(); mapDirty=true; G.dirty=true; $("btnTarget").classList.toggle("on",S.tlat!=null); }
-function syncAz(){ $("az").value=S.az; $("azV").textContent=S.az.toFixed(1)+"\u00b0"; }
-function lensChanged(){ const f=hfov(); $("fovV").textContent=f.h.toFixed(1)+"\u00b0 \u00d7 "+f.v.toFixed(1)+"\u00b0"; $("orient").textContent=S.portrait?"Portrait":"Landscape"; mapDirty=true; G.size(); save(); }
+function syncAz(){ gearSum(); $("az").value=S.az; $("azV").textContent=S.az.toFixed(1)+"\u00b0"; }
+function gearSum(){ const c=CAMS.find(c=>c[0]===S.cam)||CAMS[0]; $("gearSum").textContent=S.focal+" mm \u00b7 "+c[1].replace(/ \(.*/,"")+" \u00b7 "+(S.portrait?"portrait":"landscape")+" \u00b7 aimed "+S.az.toFixed(0)+"\u00b0"; }
+function applyUi(){ $("info").classList.toggle("min",!S.showInfo); document.body.classList.toggle("gearMin",!S.showGear); document.body.classList.toggle("graphMin",!S.showGraph);
+  const a=$("tInfo"); a.textContent=S.showInfo?"\u25b4":"\u25be"; a.setAttribute("aria-expanded",S.showInfo); a.setAttribute("aria-label",S.showInfo?"Hide moon and detail rows":"Show moon and detail rows");
+  $("gearBar").setAttribute("aria-expanded",S.showGear); $("tGear").setAttribute("aria-expanded",S.showGear);
+  const g=$("tGraph"); g.textContent=S.showGraph?"Graph \u25be":"Graph \u25b4"; g.setAttribute("aria-expanded",S.showGraph); g.title=S.showGraph?"Hide the time graph":"Show the time graph";
+  gearSum(); requestAnimationFrame(()=>{ sizeAll(); sizeGraph(); }); save(); }
+function lensChanged(){ gearSum(); const f=hfov(); $("fovV").textContent=f.h.toFixed(1)+"\u00b0 \u00d7 "+f.v.toFixed(1)+"\u00b0"; $("orient").textContent=S.portrait?"Portrait":"Landscape"; mapDirty=true; G.size(); save(); }
 function setMode(m){ S.mode=m; $("btnPinView").classList.toggle("on",m==="pin"); $("btnFly").classList.toggle("on",m==="fly"); G.size(); save(); }
 function showTab(t){ $("mapPane").classList.toggle("on",t==="map"); $("viewPane").classList.toggle("on",t==="3d"); $("tabMap").classList.toggle("on",t==="map"); $("tab3d").classList.toggle("on",t==="3d"); sizeAll(); }
 function fitScreen(){ const a=$("app").style, sw=screen.width, sh=screen.height; a.right=sw&&innerWidth>sw+2?(innerWidth-sw)+"px":"0"; a.bottom=sh&&innerHeight>sh+2?(innerHeight-sh)+"px":"0"; }
@@ -658,6 +683,7 @@ $("btnTarget").onclick=()=>{ if(S.tlat==null){ const q=s2ll(mapW/2+ (Math.abs(ll
 $("btnLayer").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Topo and satellite layers need live map access. They work when this page is hosted outside Claude."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } const o=["topo","sat","relief"]; S.layer=o[(o.indexOf(layer())+1)%3]; layerUi(); save(); };
 $("btnLabels").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Road and trail names need live map access. They work in the web version of the planner."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } S.labels=!S.labels; layerUi(); save(); if(S.labels&&layer()==="topo"){ $("mapMsg").textContent="The topo map already shows names. The labels overlay appears on the Satellite and Relief layers."; setTimeout(()=>$("mapMsg").textContent="",4500); } };
 $("btnFind").onclick=()=>$("findPanel").classList.toggle("on");
+$("tInfo").onclick=()=>{ S.showInfo=!S.showInfo; applyUi(); }; $("gearBar").onclick=$("tGear").onclick=()=>{ S.showGear=!S.showGear; applyUi(); }; $("tGraph").onclick=()=>{ S.showGraph=!S.showGraph; applyUi(); };
 function goTo(lat,lon){ S.zoom=Math.max(S.zoom,11.5); setPin(lat,lon,true); $("findPanel").classList.remove("on"); }
 function parseCoords(v){ v=v.replace(/[\u2212\u2013]/g,"-"); const nums=v.match(/-?\d+(?:\.\d+)?/g)||[], k=nums.length/2; if(k!==1&&k!==2&&k!==3) return null;
   const conv=a=>{ const sg=a[0].startsWith("-")?-1:1; return sg*(Math.abs(+a[0])+(+a[1]||0)/60+(+a[2]||0)/3600); };
@@ -729,7 +755,7 @@ $("btnPaths").classList.toggle("on",S.paths); $("btnTarget").classList.toggle("o
 async function boot(){
   if(!S.t) S.t=Date.now();
   if(fresh){ const d0=dayStart(Date.now()), sr=cross(t=>sunPos(t,S.lat,S.lon).alt,-0.833,true,d0,d0+DAY); if(sr) S.t=sr+25*6e4; }
-  computeDay(true); syncAz(); lensChanged(); setMode(S.mode); renderInfo(); renderClock(); renderGeo(); layerUi(); sizeAll();
+  computeDay(true); syncAz(); lensChanged(); applyUi(); setMode(S.mode); renderInfo(); renderClock(); renderGeo(); layerUi(); sizeAll();
   try{ const m=await (await fetch("dem/manifest.json")).json(); for(const k of m.tiles) DEM.bundled.add(k); }catch(e){}
   try{ const c=new AbortController(); setTimeout(()=>c.abort(),6000); const r=await fetch(AWS+"0/0/0.png",{signal:c.signal}); DEM.live=r.ok; }catch(e){ DEM.live=false; }
   tiles.clear(); layerUi(); $("searchBox").style.display=DEM.live?"":"none";
