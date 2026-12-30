@@ -638,20 +638,26 @@ function parseCoords(v){ v=v.replace(/[\u2212\u2013]/g,"-"); const nums=v.match(
 $("coordGo").onclick=()=>{ if(/alltrails\.com/i.test($("coordIn").value)){ findTrail($("coordIn").value.trim()); return; } const q=parseCoords($("coordIn").value); if(q){ $("coordErr").textContent=""; goTo(q[0],q[1]); } else { $("coordErr").textContent="Could not read those coordinates. Try 20.7561, -156.2206 or 20\u00b045'22\"N 156\u00b013'14\"W."; $("coordIn").focus(); } };
 $("coordIn").onkeydown=e=>{ if(e.key==="Enter") $("coordGo").click(); };
 async function geocode(q){ const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q="+encodeURIComponent(q)); if(!r.ok) throw 0; return r.json(); }
-function showPlaces(list){ const box=$("searchRes"); box.textContent=""; for(const p of list){ const b=document.createElement("button"); b.textContent=p.display_name; b.onclick=()=>goTo(+p.lat,+p.lon); box.append(b); } }
+function showPlaces(list,note){ const box=$("searchRes"); box.textContent=""; if(note){ const d=document.createElement("div"); d.textContent=note; d.style.cssText="font-size:12.5px;color:var(--mute);margin-bottom:4px"; box.append(d); } for(const p of list){ const b=document.createElement("button"); b.textContent=p.display_name; b.onclick=()=>goTo(+p.lat,+p.lon); box.append(b); } }
 // an AllTrails link carries the trail's name and region; look that name up in OpenStreetMap
 function trailQueries(link){ const m=String(link).match(/alltrails\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:explore\/)?(?:trail|recording|poi)\/([^?#]+)/i); if(!m) return null;
   const seg=m[1].split("/").filter(Boolean).map(x=>{ try{ return decodeURIComponent(x); }catch(e){ return x; } }); if(!seg.length) return null;
   const words=x=>x.replace(/--\d+$/,"").replace(/-\d+$/,"").replace(/-/g," ").trim(), name=words(seg[seg.length-1]), reg=seg.slice(0,-1).map(words).map(x=>x==="us"?"United States":x).reverse().join(", ");
-  const plain=name.replace(/\b(trail|loop|path|route|hike|walk|track)$/i,"").trim(), parts=name.split(/\b(?:via|and|to|from)\b/i).map(x=>x.trim()).filter(x=>x.length>3), out=[];
-  for(const n of [name,plain,...parts.slice(0,2)]) if(n){ const q=reg?n+", "+reg:n; if(!out.includes(q)) out.push(q); }
-  return {name,reg,queries:out.slice(0,4)}; }
+  const plain=name.replace(/\b(trail|loop|path|route|hike|walk|track)$/i,"").trim(), parts=name.split(/\b(?:via|and|to|from)\b/i).map(x=>x.trim()).filter(x=>x.length>3);
+  const broad=reg.includes(",")?reg.split(",").pop().trim():"", regs=[reg,broad].filter(Boolean), out=[], loose=[]; // island and county names often are not in the map's address data, so also try the wider region alone
+  const names=[name,plain,...parts.slice(0,2)].filter(Boolean);
+  for(const r of regs.length?regs:[""]) for(const n of names){ const q=r?n+", "+r:n; if(!out.includes(q)) out.push(q); }
+  const STOP=/^(trail|trails|loop|path|route|hike|walk|track|lookout|overlook|viewpoint|point|peak|summit|mount|mountain|ridge|falls|waterfall|lake|creek|river|canyon|valley|beach|park|state|national|forest|north|south|east|west|upper|lower|little|great|with|from|the|and|via)$/i;
+  const key=name.split(" ").filter(w=>w.length>3&&!STOP.test(w)), keys=[key.join(" "),...key.slice(0,2)].filter(Boolean);
+  for(const r of [...regs,""]) for(const n of keys){ const q=r?n+", "+r:n; if(!out.includes(q)&&!loose.includes(q)) loose.push(q); }
+  return {name,reg,queries:out.slice(0,6),loose:loose.slice(0,5)}; }
 async function findTrail(link){ const box=$("searchRes"), t=trailQueries(link);
   if(!t){ box.textContent="That does not look like an AllTrails trail link. Paste the link from the trail page, like alltrails.com/trail/hawaii/maui/supply-trail."; return; }
   box.textContent="Looking up \u201c"+t.name+"\u201d\u2026";
   try{ for(let i=0;i<t.queries.length;i++){ if(i) await new Promise(r=>setTimeout(r,1100)); const r=await geocode(t.queries[i]);
       if(r.length){ if(i===0&&r.length===1){ box.textContent="Found "+r[0].display_name; goTo(+r[0].lat,+r[0].lon); } else showPlaces(r); return; } }
-    box.textContent="Could not find \u201c"+t.name+"\u201d on the map. Search for a nearby landmark below, or enter the trailhead coordinates.";
+    for(const q of t.loose){ await new Promise(r=>setTimeout(r,1100)); const r=await geocode(q); if(r.length){ showPlaces(r,"The map does not have \u201c"+t.name+"\u201d by that name. These nearby places match part of it. Pick one, then drag the pin to your spot."); return; } }
+    box.textContent="Could not find \u201c"+t.name+"\u201d on the map. Search for a nearby landmark, or enter the trailhead coordinates.";
   }catch(e){ box.textContent="The place-name service could not be reached. Enter coordinates instead."; } }
 $("trailGo").onclick=()=>findTrail($("trailIn").value.trim()); $("trailIn").onkeydown=e=>{ if(e.key==="Enter") $("trailGo").click(); };
 $("searchGo").onclick=async()=>{ const q=$("searchIn").value.trim(), box=$("searchRes"); if(!q) return; if(/alltrails\.com/i.test(q)){ findTrail(q); return; } box.textContent="Searching\u2026";
