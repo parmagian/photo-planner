@@ -96,7 +96,9 @@ html,body{overflow:hidden;width:100%}
     <div id="findPanel">
       <div><label for="coordIn">Coordinates (decimal, or degrees minutes seconds)</label>
         <div class="row"><input id="coordIn" placeholder="20.7097, -156.2533" inputmode="text"><button id="coordGo">Go</button></div><div id="coordErr" style="font-size:12.5px;color:var(--set);margin-top:4px"></div></div>
-      <div id="searchBox"><label for="searchIn">Search for a place</label>
+      <div id="searchBox"><label for="trailIn">AllTrails link</label>
+        <div class="row" style="margin-bottom:10px"><input id="trailIn" placeholder="alltrails.com/trail/..." inputmode="url" autocapitalize="off" autocorrect="off"><button id="trailGo">Find</button></div>
+        <label for="searchIn">Search for a place</label>
         <div class="row"><input id="searchIn" placeholder="Yosemite Valley"><button id="searchGo">Search</button></div>
         <div class="lst" id="searchRes" style="margin-top:6px"></div></div>
       <div><label>Places</label><div class="lst" id="presets"></div></div>
@@ -633,11 +635,27 @@ function parseCoords(v){ v=v.replace(/[\u2212\u2013]/g,"-"); const nums=v.match(
   if(L.length>=2&&/[EW]/.test(L[0])&&/[NS]/.test(L[1])) [la,lo]=[lo,la];
   if(L.includes("S")) la=-Math.abs(la); if(L.includes("N")) la=Math.abs(la); if(L.includes("W")) lo=-Math.abs(lo); if(L.includes("E")) lo=Math.abs(lo);
   return Math.abs(la)<=90&&Math.abs(lo)<=180?[la,lo]:null; }
-$("coordGo").onclick=()=>{ const q=parseCoords($("coordIn").value); if(q){ $("coordErr").textContent=""; goTo(q[0],q[1]); } else { $("coordErr").textContent="Could not read those coordinates. Try 20.7561, -156.2206 or 20\u00b045'22\"N 156\u00b013'14\"W."; $("coordIn").focus(); } };
+$("coordGo").onclick=()=>{ if(/alltrails\.com/i.test($("coordIn").value)){ findTrail($("coordIn").value.trim()); return; } const q=parseCoords($("coordIn").value); if(q){ $("coordErr").textContent=""; goTo(q[0],q[1]); } else { $("coordErr").textContent="Could not read those coordinates. Try 20.7561, -156.2206 or 20\u00b045'22\"N 156\u00b013'14\"W."; $("coordIn").focus(); } };
 $("coordIn").onkeydown=e=>{ if(e.key==="Enter") $("coordGo").click(); };
-$("searchGo").onclick=async()=>{ const q=$("searchIn").value.trim(), box=$("searchRes"); if(!q) return; box.textContent="Searching\u2026";
-  try{ const r=await (await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q="+encodeURIComponent(q))).json(); box.textContent=""; if(!r.length) box.textContent="No places found. Try a different name.";
-    for(const p of r){ const b=document.createElement("button"); b.textContent=p.display_name; b.onclick=()=>goTo(+p.lat,+p.lon); box.append(b); } }catch(e){ box.textContent="Search could not reach the place-name service. Enter coordinates instead."; } };
+async function geocode(q){ const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q="+encodeURIComponent(q)); if(!r.ok) throw 0; return r.json(); }
+function showPlaces(list){ const box=$("searchRes"); box.textContent=""; for(const p of list){ const b=document.createElement("button"); b.textContent=p.display_name; b.onclick=()=>goTo(+p.lat,+p.lon); box.append(b); } }
+// an AllTrails link carries the trail's name and region; look that name up in OpenStreetMap
+function trailQueries(link){ const m=String(link).match(/alltrails\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:explore\/)?(?:trail|recording|poi)\/([^?#]+)/i); if(!m) return null;
+  const seg=m[1].split("/").filter(Boolean).map(x=>{ try{ return decodeURIComponent(x); }catch(e){ return x; } }); if(!seg.length) return null;
+  const words=x=>x.replace(/--\d+$/,"").replace(/-\d+$/,"").replace(/-/g," ").trim(), name=words(seg[seg.length-1]), reg=seg.slice(0,-1).map(words).map(x=>x==="us"?"United States":x).reverse().join(", ");
+  const plain=name.replace(/\b(trail|loop|path|route|hike|walk|track)$/i,"").trim(), parts=name.split(/\b(?:via|and|to|from)\b/i).map(x=>x.trim()).filter(x=>x.length>3), out=[];
+  for(const n of [name,plain,...parts.slice(0,2)]) if(n){ const q=reg?n+", "+reg:n; if(!out.includes(q)) out.push(q); }
+  return {name,reg,queries:out.slice(0,4)}; }
+async function findTrail(link){ const box=$("searchRes"), t=trailQueries(link);
+  if(!t){ box.textContent="That does not look like an AllTrails trail link. Paste the link from the trail page, like alltrails.com/trail/hawaii/maui/supply-trail."; return; }
+  box.textContent="Looking up \u201c"+t.name+"\u201d\u2026";
+  try{ for(let i=0;i<t.queries.length;i++){ if(i) await new Promise(r=>setTimeout(r,1100)); const r=await geocode(t.queries[i]);
+      if(r.length){ if(i===0&&r.length===1){ box.textContent="Found "+r[0].display_name; goTo(+r[0].lat,+r[0].lon); } else showPlaces(r); return; } }
+    box.textContent="Could not find \u201c"+t.name+"\u201d on the map. Search for a nearby landmark below, or enter the trailhead coordinates.";
+  }catch(e){ box.textContent="The place-name service could not be reached. Enter coordinates instead."; } }
+$("trailGo").onclick=()=>findTrail($("trailIn").value.trim()); $("trailIn").onkeydown=e=>{ if(e.key==="Enter") $("trailGo").click(); };
+$("searchGo").onclick=async()=>{ const q=$("searchIn").value.trim(), box=$("searchRes"); if(!q) return; if(/alltrails\.com/i.test(q)){ findTrail(q); return; } box.textContent="Searching\u2026";
+  try{ const r=await geocode(q); if(!r.length) box.textContent="No places found. Try a different name."; else showPlaces(r); }catch(e){ box.textContent="Search could not reach the place-name service. Enter coordinates instead."; } };
 $("searchIn").onkeydown=e=>{ if(e.key==="Enter") $("searchGo").click(); };
 for(const p of PRESETS){ const b=document.createElement("button"); b.innerHTML=p[0]+`<small>${p[1].toFixed(4)}, ${p[2].toFixed(4)}</small>`; b.onclick=()=>goTo(p[1],p[2]); $("presets").append(b); }
 $("btnPaths").classList.toggle("on",S.paths); $("btnTarget").classList.toggle("on",S.tlat!=null);
