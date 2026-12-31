@@ -367,7 +367,7 @@ function renderInfo(){ const E=D.ev, sp=sunPos(S.t,S.lat,S.lon), mp=moonPos(S.t,
 /* ============================== 2D map ============================== */
 const mapCv=$("map"), mctx=mapCv.getContext("2d"); let mapW=300,mapH=300,mapDirty=true;
 const tiles=new Map(); // rendered tile canvases
-const LAYERS={roads:{max:19,url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`},places:{max:19,url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`},relief:{name:"Relief",max:15,attr:"Relief drawn from Mapzen / AWS Terrain Tiles elevation data"},topo:{name:"Topo map",max:17,attr:"Map \u00a9 OpenStreetMap contributors, SRTM \u00b7 style \u00a9 OpenTopoMap (CC-BY-SA)",url:(z,x,y)=>`https://${"abc"[(x+y)%3]}.tile.opentopomap.org/${z}/${x}/${y}.png`},sat:{name:"Satellite",max:18,attr:"Imagery \u00a9 Esri, Maxar, Earthstar Geographics",url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`}};
+const LAYERS={roadsHi:{max:19,outline:true,url:(z,x,y)=>LAYERS.roads.url(z,x,y)},roads:{max:19,url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`},places:{max:19,url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`},relief:{name:"Relief",max:15,attr:"Relief drawn from Mapzen / AWS Terrain Tiles elevation data"},topo:{name:"Topo map",max:17,attr:"Map \u00a9 OpenStreetMap contributors, SRTM \u00b7 style \u00a9 OpenTopoMap (CC-BY-SA)",url:(z,x,y)=>`https://${"abc"[(x+y)%3]}.tile.opentopomap.org/${z}/${x}/${y}.png`},sat:{name:"Satellite",max:18,attr:"Imagery \u00a9 Esri, Maxar, Earthstar Geographics",url:(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`}};
 const layer=()=>S.layer==="auto"?(DEM.live?"topo":"relief"):(DEM.live?S.layer:"relief");
 const RAMP=[[0,186,205,176],[600,205,212,178],[1500,219,208,180],[2600,205,190,172],[3600,214,208,202],[5000,244,243,240]];
 function ramp(e){ for(let i=1;i<RAMP.length;i++) if(e<=RAMP[i][0]){ const a=RAMP[i-1],b=RAMP[i],t=(e-a[0])/(b[0]-a[0]); return [lerp(a[1],b[1],t),lerp(a[2],b[2],t),lerp(a[3],b[3],t)]; } return RAMP[RAMP.length-1].slice(1); }
@@ -385,43 +385,57 @@ function renderRelief(arr,z,y){ const c=document.createElement("canvas"); c.widt
 function getTile(ly,z,x,y){ const key=ly+"/"+z+"/"+x+"/"+y; let t=tiles.get(key); if(t) return t.ok?t.c:null;
   t={ok:false,c:null}; tiles.set(key,t); if(tiles.size>360) tiles.delete(tiles.keys().next().value);
   if(ly==="relief") demTile(z,x,y).then(a=>{ t.c=renderRelief(a,z,y); t.ok=true; mapDirty=true; });
-  else{ const im=new Image(); im.onload=()=>{ t.c=im; t.ok=true; mapDirty=true; }; im.onerror=()=>{ tiles.delete(key); }; im.src=LAYERS[ly].url(z,x,y); }
+  else{ const im=new Image(); im.onload=()=>{ t.c=LAYERS[ly].outline?outlineTile(im):im; t.ok=true; mapDirty=true; }; im.onerror=()=>{ tiles.delete(key); }; im.src=LAYERS[ly].url(z,x,y); }
   return null; }
 const ll2s=(lat,lon)=>{ const s=256*2**S.zoom; let dx=lon2x(lon)-lon2x(S.clon); dx-=Math.round(dx); return [dx*s+mapW/2,(lat2y(lat)-lat2y(S.clat))*s+mapH/2]; };
 const s2ll=(x,y)=>{ const s=256*2**S.zoom; return [y2lat(clamp(lat2y(S.clat)+(y-mapH/2)/s,0.001,0.999)),mod(x2lon(lon2x(S.clon)+(x-mapW/2)/s)+180,360)-180]; };
 function hfov(){ const c=CAMS.find(c=>c[0]===S.cam)||CAMS[0]; const w=S.portrait?c[3]:c[2], h=S.portrait?c[2]:c[3]; return {h:2*Math.atan(w/2/S.focal)*DEG, v:2*Math.atan(h/2/S.focal)*DEG, asp:w/h}; }
 function ray(g,x,y,az,col,w,a){ const L=2*(mapW+mapH); g.globalAlpha=a; g.strokeStyle=col; g.lineWidth=w; g.lineCap="butt"; g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.sin(az*RAD)*L,y-Math.cos(az*RAD)*L); g.stroke(); g.globalAlpha=1; }
 function drawPin(g,x,y,col){ g.strokeStyle="#111"; g.lineWidth=2; g.beginPath(); g.moveTo(x,y); g.lineTo(x,y-22); g.stroke(); g.fillStyle=col; g.strokeStyle="#fff"; g.lineWidth=2; g.beginPath(); g.arc(x,y-30,9,0,7); g.fill(); g.stroke(); g.fillStyle="#111"; g.beginPath(); g.arc(x,y,2.5,0,7); g.fill(); }
+function outlineTile(im){ const mk=()=>{ const c=document.createElement("canvas"); c.width=c.height=256; return c; }, a=mk(), b=mk(), ga=a.getContext("2d"), gb=b.getContext("2d");
+  ga.drawImage(im,0,0,256,256); ga.globalCompositeOperation="source-in"; ga.fillStyle="#1d2733"; ga.fillRect(0,0,256,256);
+  for(let i=0;i<8;i++) gb.drawImage(a,Math.cos(i*PI/4)*1.4,Math.sin(i*PI/4)*1.4); gb.drawImage(im,0,0,256,256); return b; }
 function drawTiles(g,ly){ const z=clamp(Math.round(S.zoom),3,LAYERS[ly].max), n=2**z, ts=256*2**(S.zoom-z), cx=lon2x(S.clon)*n, cy=lat2y(S.clat)*n;
   for(let tx=Math.floor(cx-mapW/2/ts);tx<=Math.floor(cx+mapW/2/ts);tx++) for(let ty=Math.max(0,Math.floor(cy-mapH/2/ts));ty<=Math.min(n-1,Math.floor(cy+mapH/2/ts));ty++){
     const sx=Math.round((tx-cx)*ts+mapW/2), sy=Math.round((ty-cy)*ts+mapH/2), sz=Math.ceil(ts)+1, x=mod(tx,n), im=getTile(ly,z,x,ty);
     if(im) g.drawImage(im,sx,sy,sz,sz); else for(let k=1;k<=5&&z-k>=0;k++){ const p=tiles.get(ly+"/"+(z-k)+"/"+(x>>k)+"/"+(ty>>k)); if(p&&p.ok){ const f=2**k, sub=256/f; g.drawImage(p.c,(x%f)*sub,(ty%f)*sub,sub,sub,sx,sy,sz,sz); break; } } } }
 // trails, peaks and viewpoints with their names, from OpenStreetMap (loaded per map square, one request at a time)
-const OSM={sq:new Map(),busy:false,hosts:["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]};
-async function osmLoad(x,y){ const key=x+"/"+y, e={ways:[],pts:[],ok:false,t:Date.now()}; OSM.sq.set(key,e); if(OSM.sq.size>70) OSM.sq.delete(OSM.sq.keys().next().value); OSM.busy=true;
-  const b=[y2lat((y+1)/4096),x2lon(x/4096),y2lat(y/4096),x2lon((x+1)/4096)].map(v=>v.toFixed(5)).join(","), q=`[out:json][timeout:20];(way["highway"~"^(path|footway|track|bridleway|steps|cycleway)$"]["name"](${b});node["natural"="peak"]["name"](${b});node["tourism"="viewpoint"]["name"](${b}););out geom qt;`;
-  for(const h of OSM.hosts){ try{ const c=new AbortController(), tm=setTimeout(()=>c.abort(),h===OSM.hosts[0]?9000:25000), r=await fetch(h+"?data="+encodeURIComponent(q),{signal:c.signal}); clearTimeout(tm); if(!r.ok) continue; const d=await r.json();
-      for(const f of d.elements||[]){ const nm=f.tags&&f.tags.name; if(!nm) continue; if(f.type==="way"&&f.geometry) e.ways.push({n:nm,g:f.geometry.map(p=>[p.lat,p.lon])}); else if(f.type==="node") e.pts.push({n:nm,lat:f.lat,lon:f.lon,peak:f.tags.natural==="peak",ele:parseFloat(f.tags.ele)}); }
-      e.ok=true; break; }catch(err){} }
-  OSM.busy=false; mapDirty=true; }
-function drawOsm(g,dark){ if(S.zoom<11.3) return; const n=4096, cx=lon2x(S.clon)*n, cy=lat2y(S.clat)*n, half=2**(12-S.zoom)/256, x0=Math.floor(cx-mapW/2*half), x1=Math.floor(cx+mapW/2*half), y0=Math.floor(cy-mapH/2*half), y1=Math.floor(cy+mapH/2*half), boxes=[], seen=new Set(), labels=[];
-  if((x1-x0+1)*(y1-y0+1)>16) return; let want=null;
-  const ink=dark?"#fff":"#5a2a0c", halo=dark?"rgba(0,0,0,.75)":"rgba(255,255,255,.9)";
+const OSM={sq:new Map(),busy:false,hosts:["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"]};
+// loaded squares are kept on the device, newest 30, so a revisited area shows at once
+function osmSaved(key){ try{ return JSON.parse(localStorage.getItem("osm.v1."+key)); }catch(e){ return null; } }
+function osmStore(key,e){ try{ const ix=(JSON.parse(localStorage.getItem("osm.v1"))||[]).filter(k=>k!==key); ix.push(key); while(ix.length>30) localStorage.removeItem("osm.v1."+ix.shift()); localStorage.setItem("osm.v1",JSON.stringify(ix)); localStorage.setItem("osm.v1."+key,JSON.stringify({ways:e.ways,pts:e.pts})); }catch(err){} }
+async function osmLoad(x,y){ const key=x+"/"+y, e={ways:[],pts:[],ok:false,t:Date.now()}, old=osmSaved(key); OSM.sq.delete(key); OSM.sq.set(key,e); if(OSM.sq.size>70) OSM.sq.delete(OSM.sq.keys().next().value);
+  if(old&&old.ways&&old.pts){ e.ways=old.ways; e.pts=old.pts; e.ok=true; requestAnimationFrame(()=>{ mapDirty=true; }); return; }
+  OSM.busy=true; $("btnLabels").textContent="Loading\u2026";
+  const b=[y2lat((y+1)/4096),x2lon(x/4096),y2lat(y/4096),x2lon((x+1)/4096)].map(v=>v.toFixed(5)).join(","), q=`[out:json][timeout:20];(way["highway"~"^(path|track|bridleway)$"](${b});way["highway"~"^(footway|steps|cycleway)$"]["name"](${b});way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified)$"](${b});node["natural"="peak"]["name"](${b});node["tourism"="viewpoint"]["name"](${b}););out geom qt;`;
+  for(const h of [...OSM.hosts]){ try{ const c=new AbortController(), tm=setTimeout(()=>c.abort(),h===OSM.hosts[2]?30000:12000), r=await fetch(h+"?data="+encodeURIComponent(q),{signal:c.signal}); clearTimeout(tm); if(!r.ok) continue; const d=await r.json();
+      for(const f of d.elements||[]){ const nm=f.tags&&f.tags.name; if(f.type==="way"&&f.geometry) e.ways.push({n:nm||"",r:/^(motorway|trunk|primary|secondary|tertiary|unclassified)$/.test(f.tags.highway)?1:0,g:f.geometry.map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5)])}); else if(nm&&f.type==="node") e.pts.push({n:nm,lat:f.lat,lon:f.lon,peak:f.tags.natural==="peak",ele:parseFloat(f.tags.ele)}); }
+      e.ok=true; osmStore(key,e); OSM.hosts=[h,...OSM.hosts.filter(o=>o!==h)]; break; }catch(err){} }
+  OSM.busy=false; $("btnLabels").textContent="Labels"; mapDirty=true; if(!e.ok) setTimeout(()=>{ mapDirty=true; },61000); }
+function drawOsm(g,dark,ptsToo){ if(S.zoom<11.3){ drawTiles(g,dark?"roads":"roadsHi"); return; } const n=4096, cx=lon2x(S.clon)*n, cy=lat2y(S.clat)*n, half=2**(12-S.zoom)/256, x0=Math.floor(cx-mapW/2*half), x1=Math.floor(cx+mapW/2*half), y0=Math.floor(cy-mapH/2*half), y1=Math.floor(cy+mapH/2*half), boxes=[], seen=new Set(), labels=[];
+  if((x1-x0+1)*(y1-y0+1)>30){ drawTiles(g,dark?"roads":"roadsHi"); return; } let want=null;
+  const ink=dark?"#fff":"#1f1430", halo=dark?"rgba(0,0,0,.75)":"rgba(255,255,255,.95)", vis=[], roads=[], marks=[];
   for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++){ const e=OSM.sq.get(mod(x,n)+"/"+y); if(!e||(!e.ok&&Date.now()-e.t>60000)){ if(!want) want=[mod(x,n),y]; continue; } if(!e.ok) continue;
     for(const w of e.ways){ let on=false; const pts=w.g.map(p=>{ const q=ll2s(p[0],p[1]); if(q[0]>-40&&q[1]>-40&&q[0]<mapW+40&&q[1]<mapH+40) on=true; return q; }); if(!on) continue;
-      g.lineJoin="round"; g.setLineDash([]); g.strokeStyle=halo; g.lineWidth=4; g.beginPath(); pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])); g.stroke();
-      g.strokeStyle=dark?"#ffd27a":"#b3401a"; g.lineWidth=1.8; g.setLineDash([6,4]); g.stroke(); g.setLineDash([]);
-      if(!seen.has(w.n)){ const m=pts[pts.length>>1]; if(m[0]>30&&m[1]>60&&m[0]<mapW-30&&m[1]<mapH-40){ seen.add(w.n); labels.push([w.n,m[0],m[1]-8,0]); } } }
-    if(S.zoom>=12) for(const p of e.pts){ const q=ll2s(p.lat,p.lon); if(q[0]<10||q[1]<60||q[0]>mapW-10||q[1]>mapH-30||seen.has(p.n)) continue; seen.add(p.n);
-      g.fillStyle=ink; g.strokeStyle=halo; g.lineWidth=2; g.beginPath(); if(p.peak){ g.moveTo(q[0],q[1]-5); g.lineTo(q[0]+5,q[1]+4); g.lineTo(q[0]-5,q[1]+4); g.closePath(); } else g.arc(q[0],q[1],3.5,0,7); g.stroke(); g.fill();
-      labels.push([p.n+(p.peak&&p.ele>0&&S.zoom>=13?" "+Math.round(p.ele)+" m":""),q[0],q[1]+15,1]); } }
-  g.font="700 11.5px Manrope,sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.lineJoin="round";
-  for(const [t,x,y] of labels){ const w=g.measureText(t).width/2+3, bx=[x-w,y-8,x+w,y+8]; if(boxes.some(o=>bx[0]<o[2]&&bx[2]>o[0]&&bx[1]<o[3]&&bx[3]>o[1])) continue; boxes.push(bx); g.strokeStyle=halo; g.lineWidth=3.5; g.strokeText(t,x,y); g.fillStyle=ink; g.fillText(t,x,y); }
+      (w.r?roads:vis).push(pts);
+      if(w.n&&!(w.r&&S.zoom>=14.5)&&!seen.has(w.n)){ const m=pts[pts.length>>1]; if(m[0]>30&&m[1]>60&&m[0]<mapW-30&&m[1]<mapH-40){ seen.add(w.n); labels.push([w.n,m[0],m[1]-10,w.r?0.5:1]); } } }
+    if(ptsToo&&S.zoom>=12) for(const p of e.pts){ const q=ll2s(p.lat,p.lon); if(q[0]<10||q[1]<60||q[0]>mapW-10||q[1]>mapH-30||seen.has(p.n)) continue; seen.add(p.n);
+      marks.push([q,p.peak]); labels.push([p.n+(p.peak&&p.ele>0&&S.zoom>=13?" "+Math.round(p.ele)+" m":""),q[0],q[1]+15,0]); } }
+  // all casings first, then all trail lines, so crossings stay clean
+  const trace=list=>{ g.beginPath(); for(const pts of list) pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])); }, wd=S.zoom>=13?3:2.4;
+  g.lineJoin="round"; g.lineCap="round"; g.setLineDash([]);
+  trace(roads); g.strokeStyle=dark?"rgba(0,0,0,.8)":"#fff"; g.lineWidth=wd+4; g.stroke(); g.strokeStyle=dark?"#fff":"#1d2733"; g.lineWidth=wd+.4; g.stroke();
+  drawTiles(g,dark?"roads":"roadsHi"); // street tiles with their names sit above our road lines
+  trace(vis); g.strokeStyle=dark?"rgba(0,0,0,.8)":"#fff"; g.lineWidth=wd+3.4; g.stroke(); g.strokeStyle=dark?"#ffd23d":"#c4006e"; g.lineWidth=wd; g.lineCap="butt"; g.setLineDash([9,3]); g.stroke(); g.setLineDash([]);
+  for(const [q,peak] of marks){ g.fillStyle=ink; g.strokeStyle=halo; g.lineWidth=2; g.beginPath(); if(peak){ g.moveTo(q[0],q[1]-5); g.lineTo(q[0]+5,q[1]+4); g.lineTo(q[0]-5,q[1]+4); g.closePath(); } else g.arc(q[0],q[1],3.5,0,7); g.stroke(); g.fill(); }
+  g.font="800 12px Manrope,sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.lineJoin="round"; labels.sort((a,b)=>b[3]-a[3]);
+  for(const [t,x,y,tr] of labels){ const w=g.measureText(t).width/2+3, bx=[x-w,y-8,x+w,y+8]; if(boxes.some(o=>bx[0]<o[2]&&bx[2]>o[0]&&bx[1]<o[3]&&bx[3]>o[1])) continue; boxes.push(bx); g.strokeStyle=halo; g.lineWidth=4; g.strokeText(t,x,y); g.fillStyle=tr===1&&!dark?"#8f0050":ink; g.fillText(t,x,y); }
   g.textAlign="left"; g.textBaseline="alphabetic";
   if(want&&!OSM.busy) osmLoad(want[0],want[1]); }
 function drawMap(){ mapDirty=false; const g=mctx, dpr=window.devicePixelRatio||1; g.setTransform(dpr,0,0,dpr,0,0); g.fillStyle="#9ec3cf"; g.fillRect(0,0,mapW,mapH);
-  const ly=layer(), named=S.labels&&DEM.live&&ly!=="topo"; g.imageSmoothingEnabled=true;
-  drawTiles(g,ly); if(named){ drawTiles(g,"roads"); drawTiles(g,"places"); drawOsm(g,ly==="sat"); }
+  const ly=layer(), named=S.labels&&DEM.live, sat=ly==="sat"; g.imageSmoothingEnabled=true;
+  drawTiles(g,ly); if(named){ if(!sat){ g.fillStyle="rgba(255,255,255,.3)"; g.fillRect(0,0,mapW,mapH); } // soften the light maps so the lines stand out
+    if(ly!=="topo") drawTiles(g,"places"); drawOsm(g,sat,ly!=="topo"); }
   // overlays
   const [px,py]=ll2s(S.lat,S.lon), E=D.ev, f=hfov(), rad=Math.min(mapW,mapH)*0.46;
   g.fillStyle="rgba(255,255,255,.26)"; g.strokeStyle="rgba(20,20,20,.75)"; g.lineWidth=1.2; g.beginPath(); g.moveTo(px,py); g.arc(px,py,rad,(S.az-f.h/2-90)*RAD,(S.az+f.h/2-90)*RAD); g.closePath(); g.fill(); g.stroke();
@@ -658,7 +672,7 @@ function setMode(m){ S.mode=m; $("btnPinView").classList.toggle("on",m==="pin");
 function showTab(t){ $("mapPane").classList.toggle("on",t==="map"); $("viewPane").classList.toggle("on",t==="3d"); $("tabMap").classList.toggle("on",t==="map"); $("tab3d").classList.toggle("on",t==="3d"); sizeAll(); }
 function fitScreen(){ const a=$("app").style, sw=screen.width, sh=screen.height; a.right=sw&&innerWidth>sw+2?(innerWidth-sw)+"px":"0"; a.bottom=sh&&innerHeight>sh+2?(innerHeight-sh)+"px":"0"; }
 function sizeAll(){ fitScreen(); sizeMap(); sizeGraph(); if(G.visible()){ G.init(); G.size(); G.update(); G.paths(); } }
-function layerUi(){ const ly=layer(); $("btnLayer").textContent=LAYERS[ly].name; $("btnLabels").classList.toggle("on",S.labels); $("attr").textContent=LAYERS[ly].attr+(S.labels&&DEM.live&&ly!=="topo"?" \u00b7 Labels \u00a9 Esri, OpenStreetMap contributors":""); $("attr").style.color=ly==="sat"?"#fff":""; $("attr").style.textShadow=ly==="sat"?"0 0 3px #000":""; mapDirty=true; }
+function layerUi(){ const ly=layer(); $("btnLayer").textContent=LAYERS[ly].name; $("btnLabels").classList.toggle("on",S.labels); $("attr").textContent=LAYERS[ly].attr+(S.labels&&DEM.live?" \u00b7 Labels \u00a9 Esri, OpenStreetMap contributors":""); $("attr").style.color=ly==="sat"?"#fff":""; $("attr").style.textShadow=ly==="sat"?"0 0 3px #000":""; mapDirty=true; }
 let playing=false, playLast=0; function stopPlay(){ playing=false; $("play").textContent="Play"; }
 
 for(const c of CAMS) $("cam").add(new Option(c[1],c[0])); $("tz").add(new Option("Auto","auto")); for(let h=-12;h<=14;h++) $("tz").add(new Option("GMT"+(h<0?"\u2212":"+")+Math.abs(h),String(h)));
@@ -681,7 +695,7 @@ $("btnPinHere").onclick=()=>setPin(S.clat,S.clon);
 $("btnRecenter").onclick=()=>{ S.clat=S.lat; S.clon=S.lon; mapDirty=true; save(); };
 $("btnTarget").onclick=()=>{ if(S.tlat==null){ const q=s2ll(mapW/2+ (Math.abs(ll2s(S.lat,S.lon)[0]-mapW/2)<30?60:0),mapH/2); S.tlat=q[0]; S.tlon=q[1]; } else { S.tlat=S.tlon=null; } targetMoved(); save(); };
 $("btnLayer").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Topo and satellite layers need live map access. They work when this page is hosted outside Claude."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } const o=["topo","sat","relief"]; S.layer=o[(o.indexOf(layer())+1)%3]; layerUi(); save(); };
-$("btnLabels").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Road and trail names need live map access. They work in the web version of the planner."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } S.labels=!S.labels; layerUi(); save(); if(S.labels&&layer()==="topo"){ $("mapMsg").textContent="The topo map already shows names. The labels overlay appears on the Satellite and Relief layers."; setTimeout(()=>$("mapMsg").textContent="",4500); } };
+$("btnLabels").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Road and trail names need live map access. They work in the web version of the planner."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } S.labels=!S.labels; layerUi(); save(); };
 $("btnFind").onclick=()=>$("findPanel").classList.toggle("on");
 $("tInfo").onclick=()=>{ S.showInfo=!S.showInfo; applyUi(); }; $("gearBar").onclick=$("tGear").onclick=()=>{ S.showGear=!S.showGear; applyUi(); }; $("tGraph").onclick=()=>{ S.showGraph=!S.showGraph; applyUi(); };
 function goTo(lat,lon){ S.zoom=Math.max(S.zoom,11.5); setPin(lat,lon,true); $("findPanel").classList.remove("on"); }
