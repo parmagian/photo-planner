@@ -4,4 +4,4 @@ A photo shoot planner for the browser: sun and moon rise/set directions and time
 
 Open it at https://parmagian.github.io/photo-planner/
 
-Everything is in `index.html`. Terrain comes from Mapzen / AWS Terrain Tiles; map layers from OpenTopoMap (OpenStreetMap contributors) and Esri World Imagery; place search from OpenStreetMap Nominatim.
+Everything is in `index.html`. The 3D view drapes Esri World Imagery over the terrain and adds buildings from OpenFreeMap (OpenMapTiles, OpenStreetMap contributors). Terrain comes from Mapzen / AWS Terrain Tiles; map layers from OpenTopoMap (OpenStreetMap contributors) and Esri World Imagery; place search from OpenStreetMap Nominatim.
