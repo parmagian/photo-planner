@@ -128,6 +128,7 @@ html,body{overflow:hidden;width:100%}
     <div id="glMsg"></div>
     <div id="hud"></div>
     <div id="glNote"></div>
+    <div id="glSpin" role="status" aria-label="Loading 3D view"></div>
   </section>
 </main>
 
@@ -208,6 +209,10 @@ body{font-weight:500}
 .ext{flex:1;text-align:center;text-decoration:none;color:var(--acc);font-weight:700;font-size:13.5px;border:1px solid var(--line);border-radius:999px;padding:8px 10px;background:var(--panel)}
 #glNote{position:absolute;left:8px;right:8px;bottom:4px;z-index:2;font-size:10px;font-weight:600;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #hud{bottom:22px}
+#glSpin{position:absolute;left:14px;top:54px;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.55);border-top-color:var(--acc);box-shadow:0 0 0 3px rgba(255,255,255,.75);background:rgba(255,255,255,.75);z-index:3;pointer-events:none;display:none;animation:spin .8s linear infinite}
+#glSpin.on{display:block}
+#glSpin.done{display:grid;place-items:center;animation:none;border-color:var(--acc);background:var(--acc);color:#fff;font-size:11px;font-weight:800;line-height:1}
+@keyframes spin{to{transform:rotate(360deg)}}
 .note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hud{left:50%;right:auto;transform:translateX(-50%);width:max-content;max-width:calc(100% - 16px);background:rgba(22,38,11,.78);border-radius:999px;padding:5px 14px;font-size:12px;font-weight:600;text-shadow:none;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #gear{background:var(--bg);border-top:1px solid var(--line);padding:10px 12px}
@@ -501,7 +506,7 @@ function computeHorizon(){ const out=new Float32Array(720), y0=T.h0+S.eye;
   T.horizon=out; }
 let terrTimer=0;
 function queueTerrain(){ clearTimeout(terrTimer); terrTimer=setTimeout(buildTerrain,350); }
-async function buildTerrain(){ const key=T.wantKey(); if(key===T.key) return; const my=++T.busy, lat0=S.lat, lon0=S.lon; $("glMsg").textContent="Loading terrain\u2026";
+async function buildTerrain(){ const key=T.wantKey(); if(key===T.key) return; const my=++T.busy, lat0=S.lat, lon0=S.lon; $("glMsg").textContent="";
   const cosl=Math.max(Math.cos(lat0*RAD),0.05), L=[];
   for(let l=0;l<NL;l++){ const half=HALF[l], sp=2*half/(NG-1), want=[5,25,200,1100][l]; let z=clamp(Math.round(Math.log2(40075016.686*cosl/(256*want))),3,DEM.LIVEMAX); if(!DEM.live) z=Math.max(z,10);
     const dlat=half/RE*DEG, dlon=half/(RE*cosl)*DEG, keep=await demPreload(z,Math.max(lat0-dlat,-84),lon0-dlon,Math.min(lat0+dlat,84),lon0+dlon); if(my!==T.busy) return;
@@ -828,6 +833,10 @@ function showTab(t){ $("mapPane").classList.toggle("on",t==="map"); $("viewPane"
 function fitScreen(){ const a=$("app").style, sw=screen.width, sh=screen.height; a.right=sw&&innerWidth>sw+2?(innerWidth-sw)+"px":"0"; a.bottom=sh&&innerHeight>sh+2?(innerHeight-sh)+"px":"0"; }
 function sizeAll(){ fitScreen(); sizeMap(); sizeGraph(); if(G.visible()){ G.init(); G.size(); G.update(); G.paths(); } }
 function layerUi(){ const ly=layer(); $("btnLayer").textContent=LAYERS[ly].name; $("btnLabels").classList.toggle("on",S.labels); $("attr").textContent=LAYERS[ly].attr+(S.labels&&DEM.live?" \u00b7 Labels \u00a9 Esri, OpenStreetMap contributors":""); $("attr").style.color=ly==="sat"?"#fff":""; $("attr").style.textShadow=ly==="sat"?"0 0 3px #000":""; mapDirty=true; }
+// small wheel over the 3D view: turns while terrain or scenery loads, then shows a tick for a moment
+let spin="", spinT=0;
+function spinner(now){ const busy=!G.failed&&(T.key!==T.wantKey()||(DEM.live&&S.scenery&&(SC.key!==T.key||/^Loading/.test(SC.status)))), want=busy?"on":spin==="on"&&!/could not/.test(SC.status)?"done":spin==="done"&&now-spinT<1500?"done":"";
+  if(want!==spin){ spin=want; spinT=now; const e=$("glSpin"); e.className=want; e.textContent=want==="done"?"\u2713":""; e.setAttribute("aria-label",want==="done"?"3D view loaded":"Loading 3D view"); } }
 let playing=false, playLast=0; function stopPlay(){ playing=false; $("play").textContent="Play"; }
 
 for(const c of CAMS) $("cam").add(new Option(c[1],c[0])); $("tz").add(new Option("Auto","auto")); for(let h=-12;h<=14;h++) $("tz").add(new Option("GMT"+(h<0?"\u2212":"+")+Math.abs(h),String(h)));
@@ -937,7 +946,7 @@ async function boot(){
   (function loop(now){ requestAnimationFrame(loop);
     if(playing){ const dt=Math.min(now-playLast,100); playLast=now; setTime(S.t+dt*1200,false); }
     if(mapDirty) drawMap(); if(graphDirty) drawGraph();
-    if(G.ready&&G.visible()){ if(litDirty&&now-litLast>(playing?260:0)){ litLast=now; G.computeLit(); } if(G.dirty) G.render(); }
+    if(G.visible()) spinner(now); if(G.ready&&G.visible()){ if(litDirty&&now-litLast>(playing?260:0)){ litLast=now; G.computeLit(); } if(G.dirty) G.render(); }
   })(performance.now());
 }
 window.claude?.hot?.snapshot?.(()=>S);
