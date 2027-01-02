@@ -124,7 +124,7 @@ html,body{overflow:hidden;width:100%}
       <button class="fb" id="btnFly">Fly around</button>
     </div>
     <div class="float" style="top:8px;right:8px">
-      <button class="fb on" id="btnScene" title="Show satellite photos, buildings and trees">Scenery</button>
+      <button class="fb on" id="btnScene" title="Show satellite photos and buildings">Scenery</button>
       <button class="fb on" id="btnPaths" title="Show the sun and moon paths across the sky">Paths</button>
     </div>
     <div id="glMsg"></div>
@@ -543,7 +543,7 @@ const SKY=[ // sun altitude, zenith rgb, horizon rgb, glow rgb, sunlight rgb
 function skyAt(alt){ if(alt<=SKY[0][0]) return SKY[0]; for(let i=1;i<SKY.length;i++) if(alt<=SKY[i][0]){ const a=SKY[i-1],b=SKY[i],t=(alt-a[0])/(b[0]-a[0]); return [alt,...[1,2,3,4].map(k=>a[k].map((v,q)=>lerp(v,b[k][q],t)))]; } return SKY[SKY.length-1]; }
 const dirVec=(az,alt)=>new THREE.Vector3(Math.sin(az*RAD)*Math.cos(alt*RAD),Math.sin(alt*RAD),-Math.cos(az*RAD)*Math.cos(alt*RAD));
 let litDirty=true, litTimer=0;
-/* ============================== scenery: satellite photos, buildings, trees, water ============================== */
+/* ============================== scenery: satellite photos, buildings, water ============================== */
 // a small reader for Mapbox vector tiles (protobuf)
 function mvt(buf,want){ const u8=new Uint8Array(buf), dv=new DataView(buf), td=new TextDecoder(); let p=0;
   const vi=()=>{ let r=0,s=1,b; do{ b=u8[p++]; r+=(b&127)*s; s*=128; }while(b&128); return r; };
@@ -570,7 +570,7 @@ const SHR=900, SHD=6000; // shadow area half-width and depth, metres
 
 const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
   say(t){ this.status=t; $("glNote").textContent=t||(this.key&&S.scenery?"Imagery \u00a9 Esri, Maxar, Earthstar Geographics \u00b7 Buildings \u00a9 OpenMapTiles, OpenStreetMap contributors":""); },
-  clear(){ this.my++; this.count=this.nTrees=0; this.key=""; for(const a of [this.maps,this.masks]){ a.forEach(t=>t&&t.dispose()); a.length=0; } if(G.ready){ G.lvl.forEach(m=>{ m.uniforms.hasMap.value=0; m.uniforms.hasMask.value=0; m.uniforms.map.value=G.blank; m.uniforms.mask.value=G.blank; }); while(G.scn.children.length){ const m=G.scn.children.pop(); m.geometry.dispose(); if(m.dispose) m.dispose(); } G.shDirty=true; G.dirty=true; } this.say(""); },
+  clear(){ this.my++; this.count=0; this.key=""; for(const a of [this.maps,this.masks]){ a.forEach(t=>t&&t.dispose()); a.length=0; } if(G.ready){ G.lvl.forEach(m=>{ m.uniforms.hasMap.value=0; m.uniforms.hasMask.value=0; m.uniforms.map.value=G.blank; m.uniforms.mask.value=G.blank; }); while(G.scn.children.length){ const m=G.scn.children.pop(); m.geometry.dispose(); if(m.dispose) m.dispose(); } G.shDirty=true; G.dirty=true; } this.say(""); },
   want(){ if(!G.ready||!T.L||!DEM.live||!S.scenery||this.key===T.key||!G.visible()) return; this.clear(); this.key=T.key; this.load(this.my).catch(()=>{ this.say("Some scenery could not load. Check your connection."); }); },
   img(z,x,y){ return new Promise(res=>{ const im=new Image(); im.crossOrigin="anonymous"; im.onload=()=>res(im); im.onerror=()=>res(null); im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${mod(x,2**z)}?blankTile=false`; }); },
   async pool(jobs,n){ let i=0; await Promise.all(Array.from({length:n},async()=>{ while(i<jobs.length) await jobs[i++](); })); },
@@ -580,9 +580,9 @@ const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
   async photo(l,my){ const half=HALF[l], W=[2048,3072,2048,1024][l], across=[10,15,8,6][l], z=clamp(Math.floor(Math.log2(across*40075016.686*Math.cos(T.lat0*RAD)/(2*half))),4,18), c=document.createElement("canvas"); c.width=c.height=W; const g=c.getContext("2d",{willReadFrequently:false});
     let got=0; const pass=async q=>{ const [x0,x1,y0,y1]=this.box(q,half), n=2**q, jobs=[]; for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) jobs.push(async()=>{ if(my!==this.my) return; const im=await this.img(q,x,y); if(!im||my!==this.my) return; got++; const a=this.en(x/n,y/n), b=this.en((x+1)/n,(y+1)/n), k=W/(2*half), px=Math.floor((a[0]+half)*k), py=Math.floor((half-a[1])*k); g.drawImage(im,px,py,Math.ceil((b[0]+half)*k)-px,Math.ceil((half-b[1])*k)-py); }); await this.pool(jobs,12); };
     await pass(z-3); await pass(z); if(my!==this.my||!got) return null;
-    const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=G.r.capabilities.getMaxAnisotropy(); t.onUpdate=()=>{ if(l) c.width=c.height=1; }; this.maps[l]=t; G.lvl[l].uniforms.map.value=t; G.lvl[l].uniforms.hasMap.value=1; if(G.objU&&l<2) G.objU["map"+l].value=t; G.dirty=true; return g; },
+    const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=G.r.capabilities.getMaxAnisotropy(); t.onUpdate=()=>{ c.width=c.height=1; }; this.maps[l]=t; G.lvl[l].uniforms.map.value=t; G.lvl[l].uniforms.hasMap.value=1; if(G.objU&&l<2) G.objU["map"+l].value=t; G.dirty=true; return g; },
   async tile(z,x,y){ const k=z+"/"+x+"/"+y; if(this.tcache.has(k)) return this.tcache.get(k); if(!this.tpl) this.tpl=(await (await fetch("https://tiles.openfreemap.org/planet")).json()).tiles[0];
-    let d={}; try{ const r=await fetch(this.tpl.replace("{z}",z).replace("{x}",mod(x,2**z)).replace("{y}",y)); if(r.ok) d=mvt(await r.arrayBuffer(),["building","landcover","water","transportation"]); else if(r.status!==404) return d; }catch(e){ return d; }
+    let d={}; try{ const r=await fetch(this.tpl.replace("{z}",z).replace("{x}",mod(x,2**z)).replace("{y}",y)); if(r.ok) d=mvt(await r.arrayBuffer(),["building","landcover","water"]); else if(r.status!==404) return d; }catch(e){ return d; }
     this.tcache.set(k,d); if(this.tcache.size>60) this.tcache.delete(this.tcache.keys().next().value); return d; },
   async tilesFor(z,half){ const [x0,x1,y0,y1]=this.box(z,half), out=[], jobs=[]; for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) jobs.push(async()=>{ out.push({z,x,y,d:await this.tile(z,x,y)}); }); await this.pool(jobs,8); return out; },
   path(g,t,F,half,W,close){ const n=2**t.z, k=W/(2*half); g.beginPath(); for(const r of F.rings){ r.forEach((q,i)=>{ const a=this.en((t.x+q[0])/n,(t.y+q[1])/n), X=(a[0]+half)*k, Y=(half-a[1])*k; i?g.lineTo(X,Y):g.moveTo(X,Y); }); if(close) g.closePath(); } },
@@ -596,11 +596,10 @@ const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
     if(ch) for(const k of ["position","normal","color"]) A[k].needsUpdate=true; return ch; },
   async load(my){ this.say("Loading satellite photos\u2026"); const photos=[1,0,2,3].map(l=>this.photo(l,my)), far=this.tilesFor(12,HALF[1]), near=this.tilesFor(14,3000);
     const ft=await far; if(my!==this.my) return; this.mask(1,ft); const f1=this.flatSea(1,ft);
-    const nt=await near; if(my!==this.my) return; const mk=this.mask(0,nt); if(this.flatSea(0,nt)||f1){ computeHorizon(); computeTerrainSun(); renderInfo(); graphDirty=true; litDirty=true; } this.say("Loading buildings and satellite photos\u2026");
-    const occ=document.createElement("canvas"); occ.width=occ.height=1024; const og=occ.getContext("2d",{willReadFrequently:true}), nb=this.buildings(nt,og);
-    const g0=await photos[1]; await photos[0]; if(my!==this.my) return; if(g0) this.trees(g0,mk,og,nb); await Promise.all(photos); if(my!==this.my) return; this.say(""); },
-  buildings(tiles,og){ const list=[], W=1024;
-    og.strokeStyle="#fff"; og.fillStyle="#fff"; og.lineWidth=7*W/1300; for(const t of tiles) for(const F of t.d.transportation||[]) if(F.type===2&&!/path|rail|transit|ferry/.test(F.tags.class||"")&&F.tags.brunnel!=="tunnel"){ this.path(og,t,F,HALF[0],W,false); og.stroke(); }
+    const nt=await near; if(my!==this.my) return; this.mask(0,nt); if(this.flatSea(0,nt)||f1){ computeHorizon(); computeTerrainSun(); renderInfo(); graphDirty=true; litDirty=true; } this.say("Loading buildings and satellite photos\u2026");
+    this.buildings(nt);
+    await Promise.all(photos); if(my!==this.my) return; this.say(""); },
+  buildings(tiles){ const list=[];
     for(const t of tiles){ const n=2**t.z; for(const F of t.d.building||[]){ if(F.type!==3||F.tags.hide_3d) continue; let cur=null; const polys=[];
         for(const r of F.rings){ let ar=0; for(let i=0;i<r.length;i++){ const a=r[i], b=r[(i+1)%r.length]; ar+=a[0]*b[1]-b[0]*a[1]; } if(ar>0){ cur=[r]; polys.push(cur); } else if(cur) cur.push(r); }
         for(const P of polys){ let mx=0,my=0; for(const q of P[0]){ mx+=q[0]; my+=q[1]; } mx/=P[0].length; my/=P[0].length; if(mx<0||my<0||mx>=1||my>=1) continue;
@@ -614,7 +613,6 @@ const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
       const sa=r=>{ let s=0; for(let i=0;i<r.length;i++){ const a=r[i], b=r[(i+1)%r.length]; s+=a[0]*b[1]-b[0]*a[1]; } return s/2; }; rings=rings.map((r,i)=>(sa(r)>0)===(i===0)?r:r.slice().reverse());
       const O=rings[0], area=sa(O); if(area<8) continue; let inside=false; for(let i=0,j=O.length-1;i<O.length;j=i++) if((O[i][1]>0)!==(O[j][1]>0)&&0<(O[j][0]-O[i][0])*(-O[i][1])/(O[j][1]-O[i][1])+O[i][0]) inside=!inside; if(inside) continue; // leave out the building the camera stands in
       let lo=1e9, hi=-1e9; for(const q of O){ const h=hAt(q[0],q[1]); lo=Math.min(lo,h); hi=Math.max(hi,h); } if(lo<-1e8) continue; count++;
-      if(B.dist<1000){ const k=1024/1300; og.beginPath(); O.forEach((q,i)=>{ const X=(q[0]+650)*k, Y=(650-q[1])*k; i?og.lineTo(X,Y):og.moveTo(X,Y); }); og.closePath(); og.fill(); }
       const house=B.h<=8&&area<520&&rings.length===1, sd=Math.abs(Math.sin(B.c[0]*12.9+B.c[1]*78.2)*43758.5)%1, C=PAL[Math.floor(sd*PAL.length)], top=house?hi+Math.max(2.9,Math.min(B.h,7)-1.9):(lo+hi)/2+B.h, bot=B.mh>0?(lo+hi)/2+B.mh:lo-1;
       for(const r of rings){ let run=0; for(let i=0;i<r.length;i++){ const a=r[i], b=r[(i+1)%r.length], dx=b[0]-a[0], dn=b[1]-a[1], L=Math.hypot(dx,dn), N=[dn/L,0,dx/L], k=house?0:B.h>18?-1:-.5, ga=bot-hi, gb=top-hi;
           V(a[0],bot,-a[1],N,C,run,ga,k); V(b[0],bot,-b[1],N,C,run+L,ga,k); V(b[0],top,-b[1],N,C,run+L,gb,k); V(a[0],bot,-a[1],N,C,run,ga,k); V(b[0],top,-b[1],N,C,run+L,gb,k); V(a[0],top,-a[1],N,C,run,gb,k); run+=L; } }
@@ -625,19 +623,7 @@ const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
         else{ let star=true; for(let i=0;i<O.length;i++){ const a=O[i], b=O[(i+1)%O.length]; if((a[0]-cx)*(b[1]-cn)-(b[0]-cx)*(a[1]-cn)<=0.2) star=false; } if(star){ const ap=[cx,top+Math.min(2.8,Math.sqrt(area)*.16),-cn]; for(let i=0;i<O.length;i++) tri(P3(O[i],top),P3(O[(i+1)%O.length],top),ap,C); done=true; } } }
       if(!done){ const v2=r=>r.map(q=>new THREE.Vector2(q[0],q[1])), all=rings.flat(); let f=[]; try{ f=THREE.ShapeUtils.triangulateShape(v2(O),rings.slice(1).map(v2)); }catch(e){} for(const t of f) if(t.every(i=>all[i])) tri(P3(all[t[0]],top),P3(all[t[1]],top),P3(all[t[2]],top),C); } }
     if(pos.length){ const g=new THREE.BufferGeometry(); for(const [k,a] of [["position",pos],["normal",nor],["color",col],["inf",inf]]) g.setAttribute(k,new THREE.BufferAttribute(new Float32Array(a),3)); const m=new THREE.Mesh(g,G.bldMat); m.frustumCulled=false; m.layers.enable(1); G.scn.add(m); }
-    this.count=count; G.shDirty=true; G.dirty=true; return list.filter(b=>b.dist<650).length; },
-  // trees stand where the map marks woodland, or where a built-up area looks dark green in the photo
-  trees(g0,mk,og,nb){ const W=2048, half=HALF[0]; let ph; try{ ph=g0.getImageData(0,0,W,W).data; }catch(e){ return; } const m=mk.getImageData(0,0,1024,1024).data, oc=og.getImageData(0,0,1024,1024).data, out=[], R=600, st=7; let seed=11; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
-    for(let e=-R;e<R;e+=st) for(let n=-R;n<R;n+=st){ const x=e+rnd()*st, y=n+rnd()*st, d=Math.hypot(x,y), a=rnd(); if(d<9||d>R) continue; const i=(Math.floor((half-y)/1300*1024)*1024+Math.floor((x+half)/1300*1024))*4; if(oc[i+3]>60||m[i+2]>90||m[i]>90) continue;
-      const k=(Math.floor((half-y)/1300*W)*W+Math.floor((x+half)/1300*W))*4, r=ph[k], gr=ph[k+1], b=ph[k+2], lum=(r+gr+b)/3, green=gr>r*1.04&&gr>b*1.08&&lum<105; if(!(m[i+1]>128?(lum<135&&a<.9):(nb>15&&green&&a<.6))) continue; out.push([x,y,r,gr,b,a]); }
-    if(!out.length) return; if(out.length>9000) out.length=9000;
-    const parts=[], ico=(r,x,y,z,sq)=>{ const g=new THREE.IcosahedronGeometry(r,1), p=g.attributes.position; for(let i=0;i<p.count;i++){ const X=p.getX(i), Y=p.getY(i), Z=p.getZ(i), q=1+.16*Math.sin(X*7.1+Y*5.3)*Math.cos(Z*6.7+Y*3.1); p.setXYZ(i,X*q+x,Y*q*sq+y,Z*q+z); } return g; };
-    parts.push([ico(.34,0,.66,0,.85),1],[ico(.25,.2,.5,.1,.8),1],[ico(.24,-.17,.53,-.13,.8),1],[new THREE.CylinderGeometry(.025,.045,.5,5).toNonIndexed(),0]); parts[3][0].translate(0,.22,0);
-    const P=[], N=[], L=[]; for(const [g,leaf] of parts){ const a=g.attributes.position.array; for(let i=0;i<a.length;i+=3){ P.push(a[i],a[i+1],a[i+2]); const q=leaf?[a[i],(a[i+1]-.5)*1.1,a[i+2]]:[a[i],0,a[i+2]], l=Math.hypot(...q)||1; N.push(q[0]/l,q[1]/l,q[2]/l); L.push(leaf); } }
-    const g=new THREE.BufferGeometry(); g.setAttribute("position",new THREE.BufferAttribute(new Float32Array(P),3)); g.setAttribute("normal",new THREE.BufferAttribute(new Float32Array(N),3)); g.setAttribute("leaf",new THREE.BufferAttribute(new Float32Array(L),1));
-    const im=new THREE.InstancedMesh(g,G.treeMat,out.length), M=new THREE.Matrix4(), q=new THREE.Quaternion(), up=new THREE.Vector3(0,1,0), c=new THREE.Color();
-    out.forEach((t,i)=>{ const h=5+t[5]*6, w=h*(.85+((t[0]*7.7)%1+1)%1*.35); q.setFromAxisAngle(up,t[5]*40); M.compose(new THREE.Vector3(t[0],hAt(t[0],t[1])-.2,-t[1]),q,new THREE.Vector3(w,h,w)); im.setMatrixAt(i,M); im.setColorAt(i,c.setRGB(Math.min(t[2],t[3]*.95)/255,(t[3]*.9+14)/255,Math.min(t[4],t[3]*.7)/255)); });
-    im.frustumCulled=false; im.layers.enable(1); G.scn.add(im); this.nTrees=out.length; G.shDirty=true; G.dirty=true; }
+    this.count=count; G.shDirty=true; G.dirty=true; }
 };
 const G={ready:false,dirty:true,failed:false,
   init(){ if(this.ready||this.failed) return; if(!window.THREE){ this.failed=true; $("glMsg").textContent="The 3D library could not load. Check your connection and reload."; return; }
@@ -686,7 +672,7 @@ const G={ready:false,dirty:true,failed:false,
           vec3 body=(hasMap>0.5?c*0.85:1.0-exp(-1.9*vec3(.05,.16,.26)*(amb+sunCol*max(sunDir.y,0.0)))); float shn=mix(90.0,320.0,wf); vec3 gl=(sunCol*pow(max(dot(r,sunDir),0.0),shn)*2.2+moonCol*pow(max(dot(r,moonDir),0.0),shn)*5.0)*sd; c=mix(c,mix(body,sky,fr)+gl,water); }
         float f=1.0-exp(-d/fogD); vec3 fc=hor*0.92+glow*0.4*pow(max(dot(v,sunDir),0.0),5.0);
         gl_FragColor=vec4(mix(c,fc,f),1.0); }`}); });
-    // buildings and trees share the light, the terrain-shadow map and the photo textures
+    // buildings use the light, the terrain-shadow map and the photo textures
     this.litTex=new THREE.DataTexture(new Uint8Array(NG*NG*4).fill(255),NG,NG,THREE.RGBAFormat); this.litTex.magFilter=this.litTex.minFilter=THREE.LinearFilter;
     this.objU=Object.assign({},U,{litT:{value:this.litTex},map0:{value:this.blank},map1:{value:this.blank}});
     const OFRAG=`#include <common>
@@ -712,17 +698,6 @@ const G={ready:false,dirty:true,failed:false,
           float win=smoothstep(0.2-w.x,0.2+w.x,f.x)*(1.0-smoothstep(0.8-w.x,0.8+w.x,f.x))*smoothstep(0.32-w.y,0.32+w.y,f.y)*(1.0-smoothstep(0.8-w.y,0.8+w.y,f.y)); win=mix(win,0.29,smoothstep(0.35,1.0,max(w.x,w.y)))*up;
           float id=hsh(floor(q)+floor(vC.xy*97.0)); alb=mix(alb,vec3(0.10,0.13,0.16)+hor*0.12,win*0.8); float night=1.0-smoothstep(0.0,0.9,sunUp); add=vec3(1.0,0.72,0.38)*win*step(0.62,id)*night*0.75; }
         gl_FragColor=finish(light(alb,n,0.0),add); }`});
-    this.treeMat=new THREE.ShaderMaterial({uniforms:this.objU,side:THREE.DoubleSide,
-      vertexShader:`#include <common>
-      #include <logdepthbuf_pars_vertex>
-      attribute float leaf; varying vec3 vC,vN,vW,vI; void main(){ vec4 w=instanceMatrix*vec4(position,1.0); vC=mix(vec3(0.20,0.15,0.11),instanceColor,leaf); vN=normalize(mat3(instanceMatrix)*normal); vW=w.xyz; vI=vec3(leaf,position.y,0.0); gl_Position=projectionMatrix*modelViewMatrix*w;
-      #include <logdepthbuf_vertex>
-      }`,
-      fragmentShader:OFRAG+`
-      void main(){
-      #include <logdepthbuf_fragment>
-        float d=length(vW-cameraPosition), t=fbm(vW.xy*2.3+vW.zz*1.7)-0.47, fine=(vn(vW.xz*9.0+vW.y*7.0)-0.5)*exp(-d/60.0); vec3 n=normalize(vN+vec3(t,t*0.6,-t)*0.9*vI.x), alb=mix(vC,pow(vC,vec3(1.1))*1.35*(0.55+0.65*vI.y)*(1.0+t*0.9+fine*0.8),vI.x);
-        gl_FragColor=finish(light(alb,n,0.5*vI.x),vec3(0.0)); }`});
     this.depMat=new THREE.ShaderMaterial({side:THREE.DoubleSide,vertexShader:`varying float vZ; void main(){ vec4 w=vec4(position,1.0);
       #ifdef USE_INSTANCING
       w=instanceMatrix*w;
