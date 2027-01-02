@@ -523,9 +523,10 @@ async function buildTerrain(){ const key=T.wantKey(); if(key===T.key) return; co
         for(let j=0;j<NG;j++) for(let i=0;i<NG;i++){ const k=j*NG+i; raw[k]=(tmp[(j>0?j-1:0)*NG+i]+2*tmp[k]+tmp[(j<NG-1?j+1:j)*NG+i])/4; } } }
     for(let j=0;j<NG;j++){ const n=half-j*sp; for(let i=0;i<NG;i++){ const e=-half+i*sp; d[j*NG+i]=raw[j*NG+i]-(e*e+n*n)/(2*RE)*0.87; } }
     L.push({N:NG,half,sp,d,raw}); if(l<NL-1) await new Promise(r=>setTimeout(r,0)); }
+  if(DEM.live){ await SC.sea(L,lat0,lon0); if(my!==T.busy) return; }
   // stitch each finer grid's border to the coarser grid so no gaps show
   for(let l=0;l<NL-1;l++){ const a=L[l], b=L[l+1]; for(let k=0;k<NG;k++) for(const [i,j] of [[k,0],[k,NG-1],[0,k],[NG-1,k]]){ const e=-a.half+i*a.sp, n=a.half-j*a.sp; a.d[j*NG+i]=rs(b,e,n); } }
-  T.L=L; T.lat0=lat0; T.lon0=lon0; T.key=key; T.h0=rs(L[0],0,0); let mx=-1e9; for(const r of L) for(let i=0;i<r.d.length;i++) if(r.d[i]>mx) mx=r.d[i]; T.maxH=mx;
+  T.L=L; T.lat0=lat0; T.lon0=lon0; T.key=key; SC.o=null; T.h0=rs(L[0],0,0); let mx=-1e9; for(const r of L) for(let i=0;i<r.d.length;i++) if(r.d[i]>mx) mx=r.d[i]; T.maxH=mx;
   computeHorizon(); computeTerrainSun(); G.rebuild();
   const none=!DEM.live&&demResolve(10,Math.floor(lon2x(lon0)*1024),Math.floor(lat2y(lat0)*1024))===null&&mx<1;
   const msg=!DEM.live&&!DEM.bundled.size?"This file cannot reach map data from here. Claude's file viewer blocks it, so no terrain can load. Sun and moon times still work. Open the file in Safari or Chrome from a website, or on a computer.":none?"No terrain for this spot in the copy inside Claude, which only carries the Hawaiian Islands. Sun and moon times still work.":""; $("glMsg").textContent=msg; if(msg||performance.now()>meUntil) $("mapMsg").textContent=msg; renderInfo(); renderGeo(); graphDirty=true; G.dirty=true; litDirty=true; }
@@ -568,21 +569,21 @@ const SHADOW=`#include <packing>
     for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) s+=step(q.z-0.00035,unpackRGBAToDepth(texture2D(shMap,q.xy+vec2(float(i),float(j))/2048.0))); return mix(s/9.0,1.0,smoothstep(0.44,0.495,e)); }`;
 const SHR=900, SHD=6000; // shadow area half-width and depth, metres
 
-const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
+const SC={key:"",my:0,o:null,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
   say(t){ this.status=t; $("glNote").textContent=t||(this.key&&S.scenery?"Imagery \u00a9 Esri, Maxar, Earthstar Geographics \u00b7 Buildings \u00a9 OpenMapTiles, OpenStreetMap contributors":""); },
   clear(){ this.my++; this.count=0; this.key=""; for(const a of [this.maps,this.masks]){ a.forEach(t=>t&&t.dispose()); a.length=0; } if(G.ready){ G.lvl.forEach(m=>{ m.uniforms.hasMap.value=0; m.uniforms.hasMask.value=0; m.uniforms.map.value=G.blank; m.uniforms.mask.value=G.blank; }); while(G.scn.children.length){ const m=G.scn.children.pop(); m.geometry.dispose(); if(m.dispose) m.dispose(); } G.shDirty=true; G.dirty=true; } this.say(""); },
   want(){ if(!G.ready||!T.L||!DEM.live||!S.scenery||this.key===T.key||!G.visible()) return; this.clear(); this.key=T.key; this.load(this.my).catch(()=>{ this.say("Some scenery could not load. Check your connection."); }); },
   img(z,x,y){ return new Promise(res=>{ const im=new Image(); im.crossOrigin="anonymous"; im.onload=()=>res(im); im.onerror=()=>res(null); im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${mod(x,2**z)}?blankTile=false`; }); },
   async pool(jobs,n){ let i=0; await Promise.all(Array.from({length:n},async()=>{ while(i<jobs.length) await jobs[i++](); })); },
   // tile fraction (0..1 of the world) to metres east and north of the pin
-  en(wx,wy){ return ll2en(y2lat(wy),x2lon(wx)); },
-  box(z,half){ const n=2**z, cosl=Math.cos(T.lat0*RAD), dla=half/RE*DEG, dlo=dla/cosl; return [Math.floor(lon2x(T.lon0-dlo)*n),Math.floor(lon2x(T.lon0+dlo)*n),clamp(Math.floor(lat2y(Math.min(T.lat0+dla,85))*n),0,n-1),clamp(Math.floor(lat2y(Math.max(T.lat0-dla,-85))*n),0,n-1)]; },
+  en(wx,wy){ const o=this.o||T; return [(x2lon(wx)-o.lon0)*RAD*RE*Math.cos(o.lat0*RAD),(y2lat(wy)-o.lat0)*RAD*RE]; },
+  box(z,half){ const o=this.o||T, n=2**z, cosl=Math.cos(o.lat0*RAD), dla=half/RE*DEG, dlo=dla/cosl; return [Math.floor(lon2x(o.lon0-dlo)*n),Math.floor(lon2x(o.lon0+dlo)*n),clamp(Math.floor(lat2y(Math.min(o.lat0+dla,85))*n),0,n-1),clamp(Math.floor(lat2y(Math.max(o.lat0-dla,-85))*n),0,n-1)]; },
   async photo(l,my){ const half=HALF[l], W=[2048,3072,2048,1024][l], across=[10,15,8,6][l], z=clamp(Math.floor(Math.log2(across*40075016.686*Math.cos(T.lat0*RAD)/(2*half))),4,18), c=document.createElement("canvas"); c.width=c.height=W; const g=c.getContext("2d",{willReadFrequently:false});
     let got=0; const pass=async q=>{ const [x0,x1,y0,y1]=this.box(q,half), n=2**q, jobs=[]; for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) jobs.push(async()=>{ if(my!==this.my) return; const im=await this.img(q,x,y); if(!im||my!==this.my) return; got++; const a=this.en(x/n,y/n), b=this.en((x+1)/n,(y+1)/n), k=W/(2*half), px=Math.floor((a[0]+half)*k), py=Math.floor((half-a[1])*k); g.drawImage(im,px,py,Math.ceil((b[0]+half)*k)-px,Math.ceil((half-b[1])*k)-py); }); await this.pool(jobs,12); };
     await pass(z-3); await pass(z); if(my!==this.my||!got) return null;
-    const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=G.r.capabilities.getMaxAnisotropy(); t.onUpdate=()=>{ c.width=c.height=1; }; this.maps[l]=t; G.lvl[l].uniforms.map.value=t; G.lvl[l].uniforms.hasMap.value=1; if(G.objU&&l<2) G.objU["map"+l].value=t; G.dirty=true; return g; },
-  async tile(z,x,y){ const k=z+"/"+x+"/"+y; if(this.tcache.has(k)) return this.tcache.get(k); if(!this.tpl) this.tpl=(await (await fetch("https://tiles.openfreemap.org/planet")).json()).tiles[0];
-    let d={}; try{ const r=await fetch(this.tpl.replace("{z}",z).replace("{x}",mod(x,2**z)).replace("{y}",y)); if(r.ok) d=mvt(await r.arrayBuffer(),["building","landcover","water"]); else if(r.status!==404) return d; }catch(e){ return d; }
+    const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=G.r.capabilities.getMaxAnisotropy(); t.onUpdate=()=>{ if(l) c.width=c.height=1; }; this.maps[l]=t; G.lvl[l].uniforms.map.value=t; G.lvl[l].uniforms.hasMap.value=1; if(G.objU&&l<2) G.objU["map"+l].value=t; G.dirty=true; return g; },
+  async tile(z,x,y){ const k=z+"/"+x+"/"+y; if(this.tcache.has(k)) return this.tcache.get(k); if(!this.tpl) try{ this.tpl=(await (await fetch("https://tiles.openfreemap.org/planet")).json()).tiles[0]; }catch(e){ return {failed:true}; }
+    let d=null; for(let a=0;a<3&&!d;a++){ if(a) await new Promise(r=>setTimeout(r,500*a)); try{ const r=await fetch(this.tpl.replace("{z}",z).replace("{x}",mod(x,2**z)).replace("{y}",y)); if(r.ok) d=mvt(await r.arrayBuffer(),["building","landcover","water"]); else if(r.status===404) d={}; }catch(e){} } if(!d) return {failed:true};
     this.tcache.set(k,d); if(this.tcache.size>60) this.tcache.delete(this.tcache.keys().next().value); return d; },
   async tilesFor(z,half){ const [x0,x1,y0,y1]=this.box(z,half), out=[], jobs=[]; for(let x=x0;x<=x1;x++) for(let y=y0;y<=y1;y++) jobs.push(async()=>{ out.push({z,x,y,d:await this.tile(z,x,y)}); }); await this.pool(jobs,8); return out; },
   path(g,t,F,half,W,close){ const n=2**t.z, k=W/(2*half); g.beginPath(); for(const r of F.rings){ r.forEach((q,i)=>{ const a=this.en((t.x+q[0])/n,(t.y+q[1])/n), X=(a[0]+half)*k, Y=(half-a[1])*k; i?g.lineTo(X,Y):g.moveTo(X,Y); }); if(close) g.closePath(); } },
@@ -590,15 +591,28 @@ const SC={key:"",my:0,tpl:null,tcache:new Map(),maps:[],masks:[],status:"",
   mask(l,tiles){ const W=1024, half=HALF[l], c=document.createElement("canvas"); c.width=c.height=W; const g=c.getContext("2d",{willReadFrequently:true}); g.fillStyle="#000"; g.fillRect(0,0,W,W);
     for(const [lay,test,col] of [["landcover",f=>f.tags.class==="wood","#00ff00"],["landcover",f=>f.tags.class==="sand","#ff0000"],["water",f=>f.tags.brunnel!=="tunnel"&&!f.tags.intermittent,"#0000ff"]]) for(const t of tiles) for(const F of t.d[lay]||[]) if(F.type===3&&test(F)){ g.fillStyle=col; this.path(g,t,F,half,W,true); g.fill("evenodd"); }
     const t=new THREE.CanvasTexture(c); t.flipY=false; this.masks[l]=t; G.lvl[l].uniforms.mask.value=t; G.lvl[l].uniforms.hasMask.value=1; G.dirty=true; return g; },
-  // the sea is level: remove bumps that the elevation data has over open water
-  flatSea(l,tiles){ const r=T.L[l], N=r.N, half=HALF[l], c=document.createElement("canvas"); c.width=c.height=N; const g=c.getContext("2d",{willReadFrequently:true}); let any=false; g.fillStyle="#fff"; for(const t of tiles) for(const F of t.d.water||[]) if(F.type===3&&F.tags.class==="ocean"){ any=true; this.path(g,t,F,half,N-1,true); g.fill("evenodd"); } if(!any) return false;
-    const px=g.getImageData(0,0,N,N).data, A=G.terr.children[l].geometry.attributes, E=60; let ch=false; for(let j=1;j<N-1;j++) for(let i=1;i<N-1;i++){ const k=j*N+i; if(px[k*4+3]<200||r.raw[k]<=0||r.raw[k]>E) continue; const o=r.raw[k]; r.raw[k]=0; r.d[k]-=o; A.position.array[k*3+1]=r.d[k]; A.normal.array.set([0,1,0],k*3); A.color.array.set([.05,.16,.26],k*3); ch=true; }
-    if(ch) for(const k of ["position","normal","color"]) A[k].needsUpdate=true; return ch; },
+  // the elevation data has false hills over open water, so every point that the map marks as sea is set to sea level
+  grid(tiles,half,lay,test){ const c=document.createElement("canvas"); c.width=c.height=NG; const g=c.getContext("2d",{willReadFrequently:true}); let any=false; g.fillStyle="#fff"; for(const t of tiles) for(const F of t.d[lay]||[]) if(F.type===3&&test(F)){ any=true; this.path(g,t,F,half,NG-1,true); g.fill("evenodd"); } if(!any) return null; const px=g.getImageData(0,0,NG,NG).data, a=new Uint8Array(NG*NG); for(let k=0;k<a.length;k++) a[k]=px[k*4+3]>110?1:0;
+    for(let k=0;k<NG;k++){ a[k*NG+NG-1]=a[k*NG+NG-2]; a[(NG-1)*NG+k]=a[(NG-2)*NG+k]; } return a; },
+  // distance in metres from each point to the nearest sea point
+  toSea(sea,sp){ const D=new Float32Array(NG*NG).fill(1e6), at=(j,i)=>j<0||i<0||j>=NG||i>=NG?1e6:D[j*NG+i], q=Math.SQRT2; for(let k=0;k<D.length;k++) if(sea[k]) D[k]=0;
+    for(let j=0;j<NG;j++) for(let i=0;i<NG;i++) D[j*NG+i]=Math.min(D[j*NG+i],at(j,i-1)+1,at(j-1,i)+1,at(j-1,i-1)+q,at(j-1,i+1)+q); for(let j=NG-1;j>=0;j--) for(let i=NG-1;i>=0;i--) D[j*NG+i]=Math.min(D[j*NG+i],at(j,i+1)+1,at(j+1,i)+1,at(j+1,i+1)+q,at(j+1,i-1)+q); for(let k=0;k<D.length;k++) D[k]*=sp; return D; },
+  async sea(L,lat0,lon0){ this.my++; this.o={lat0,lon0}; const ocean=F=>F.tags.class==="ocean", lim=new Promise(r=>setTimeout(()=>r(null),8000));
+    const got=await Promise.race([Promise.all([this.tilesFor(14,HALF[0]),this.tilesFor(12,HALF[1])]),lim]); if(!got||!this.o||this.o.lat0!==lat0||this.o.lon0!==lon0) return; const [near,far]=got, bad=near.some(t=>t.d.failed);
+    for(let l=0;l<2;l++){ const r=L[l], sea=this.grid(l===0&&!bad?near:far,HALF[l],"water",ocean); r.sea=sea; if(!sea) continue; const sand=l===0&&!bad?this.grid(near,HALF[0],"landcover",F=>F.tags.class==="sand"):null, dist=sand?this.toSea(sea,r.sp):null;
+      for(let k=0;k<sea.length;k++){ const o=r.raw[k]; let h=sea[k]?0:o; if(sand&&sand[k]&&!sea[k]) h=Math.min(h,0.3+dist[k]*0.12); if(h!==o){ r.raw[k]=h; r.d[k]+=h-o; } } } },
+  // where the mapped shoreline sits too far out, carry the sea on across water-coloured photo pixels that touch it
+  photoSea(g0){ const r=T.L[0], sea=r.sea; if(!sea) return; const c=document.createElement("canvas"); c.width=c.height=NG; const g=c.getContext("2d",{willReadFrequently:true}); g.imageSmoothingQuality="high"; g.drawImage(g0.canvas,0,0,NG,NG); let px; try{ px=g.getImageData(0,0,NG,NG).data; }catch(e){ return; }
+    const dist=this.toSea(sea,r.sp), st=[], add=[], wet=k=>{ const R=px[k*4], V=px[k*4+1], B=px[k*4+2]; return dist[k]<220&&B>R*1.12&&V>R*1.06&&B>V*.84&&R+V+B>150; }; for(let k=0;k<sea.length;k++) if(sea[k]) st.push(k);
+    while(st.length){ const k=st.pop(), i=k%NG, j=(k-i)/NG; for(const [a,b] of [[i-1,j],[i+1,j],[i,j-1],[i,j+1]]){ if(a<1||b<1||a>NG-2||b>NG-2) continue; const q=b*NG+a; if(!sea[q]&&wet(q)){ sea[q]=1; add.push(q); st.push(q); } } }
+    if(!add.length) return; const A=G.terr.children[0].geometry.attributes, mg=this.maskG, w=1024/(NG-1); mg.fillStyle="#0000ff";
+    for(const k of add){ const o=r.raw[k], i=k%NG, j=(k-i)/NG; if(o>0){ r.raw[k]=0; r.d[k]-=o; } A.position.array[k*3+1]=r.d[k]; A.normal.array.set([0,1,0],k*3); mg.fillRect((i-.5)*w-.5,(j-.5)*w-.5,w+1,w+1); } A.position.needsUpdate=A.normal.needsUpdate=true; this.masks[0].needsUpdate=true;
+    T.h0=rs(r,0,0); computeHorizon(); computeTerrainSun(); renderInfo(); renderGeo(); graphDirty=true; litDirty=true; G.dirty=true; },
   async load(my){ this.say("Loading satellite photos\u2026"); const photos=[1,0,2,3].map(l=>this.photo(l,my)), far=this.tilesFor(12,HALF[1]), near=this.tilesFor(14,3000);
-    const ft=await far; if(my!==this.my) return; this.mask(1,ft); const f1=this.flatSea(1,ft);
-    const nt=await near; if(my!==this.my) return; this.mask(0,nt); if(this.flatSea(0,nt)||f1){ computeHorizon(); computeTerrainSun(); renderInfo(); graphDirty=true; litDirty=true; } this.say("Loading buildings and satellite photos\u2026");
-    this.buildings(nt);
-    await Promise.all(photos); if(my!==this.my) return; this.say(""); },
+    const ft=await far; if(my!==this.my) return; this.mask(1,ft);
+    const nt=await near; if(my!==this.my) return; this.maskG=this.mask(0,nt.some(t=>t.d.failed)?ft:nt); this.say("Loading buildings and satellite photos\u2026");
+    const g0=await photos[1]; if(my!==this.my) return; if(g0) this.photoSea(g0); this.buildings(nt);
+    await Promise.all(photos); if(my!==this.my) return; this.say([...ft,...nt].some(t=>t.d.failed)?"Some map data could not load, so the shoreline or buildings may be wrong. Reload to try again.":""); },
   buildings(tiles){ const list=[];
     for(const t of tiles){ const n=2**t.z; for(const F of t.d.building||[]){ if(F.type!==3||F.tags.hide_3d) continue; let cur=null; const polys=[];
         for(const r of F.rings){ let ar=0; for(let i=0;i<r.length;i++){ const a=r[i], b=r[(i+1)%r.length]; ar+=a[0]*b[1]-b[0]*a[1]; } if(ar>0){ cur=[r]; polys.push(cur); } else if(cur) cur.push(r); }
@@ -641,7 +655,7 @@ const G={ready:false,dirty:true,failed:false,
         gl_FragColor=vec4(c,1.0); }`});
     this.sky=new THREE.Mesh(new THREE.SphereGeometry(1,48,24),this.skyMat); this.sky.frustumCulled=false; this.sky.renderOrder=-10; this.scene.add(this.sky);
     const MASKU=()=>({map:{value:this.blank},mask:{value:this.blank},hasMap:{value:0},hasMask:{value:0},hlf:{value:1}});
-    this.lvl=HALF.map(h=>{ const u=Object.assign({},U,MASKU()); u.hlf.value=h; return new THREE.ShaderMaterial({uniforms:u,vertexColors:true,
+    this.lvl=HALF.map(h=>{ const u=Object.assign({},U,MASKU()); u.hlf.value=h; return new THREE.ShaderMaterial({uniforms:u,vertexColors:true,extensions:{derivatives:true},
       vertexShader:`#include <common>
       #include <logdepthbuf_pars_vertex>
       attribute float lit; varying vec3 vC; varying float vLit; varying vec3 vN; varying vec3 vW;
@@ -657,7 +671,7 @@ const G={ready:false,dirty:true,failed:false,
       void main(){
       #include <logdepthbuf_fragment>
         vec3 v=vW-cameraPosition; float d=length(v); v/=d; vec2 uv=(vW.xz+hlf)/(2.0*hlf); vec4 mk=texture2D(mask,uv);
-        float water=1.0-step(0.3,vC.r+vC.g); if(hasMask>0.5) water=smoothstep(0.35,0.65,mk.b); float land=1.0-water, sand=hasMask*mk.r;
+        float water=1.0-step(0.3,vC.r+vC.g); if(hasMask>0.5) water=smoothstep(0.35,0.65,mk.b); water*=smoothstep(0.90,0.985,abs(normalize(cross(dFdx(vW),dFdy(vW))).y)); float land=1.0-water, sand=hasMask*mk.r;
         float w1=exp(-d/260.0)*land, w2=exp(-d/5000.0)*land, soft=mix(1.0,0.22,hasMap); vec2 p=vW.xz; float ep=max(0.25,d*0.004);
         float h0=bumpH(p,w1,w2*(1.0-hasMap)), hx=bumpH(p+vec2(ep,0.0),w1,w2*(1.0-hasMap)), hz=bumpH(p+vec2(0.0,ep),w1,w2*(1.0-hasMap));
         vec3 n=normalize(normalize(vN)-vec3(hx-h0,0.0,hz-h0)/ep*0.55*soft);
