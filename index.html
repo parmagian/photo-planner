@@ -91,11 +91,13 @@ html,body{overflow:hidden;width:100%}
       <button class="fb" id="btnPinHere" title="Move the red pin to the map center">Pin to center</button>
       <button class="fb" id="btnTarget" title="Add or remove the black target pin">Target</button>
       <button class="fb" id="btnRecenter" title="Center the map on the red pin">Center</button>
+      <button class="fb" id="btnMe" title="Move the pin to my current location" aria-label="Move the pin to my current location"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></button>
     </div>
     <div id="mapMsg"></div>
     <div id="geo"></div>
     <div class="note" id="attr"></div>
     <div id="findPanel">
+      <button id="meGo">Use my current location</button>
       <div><label for="coordIn">Coordinates (decimal, or degrees minutes seconds)</label>
         <div class="row"><input id="coordIn" placeholder="20.7097, -156.2533" inputmode="text"><button id="coordGo">Go</button></div><div id="coordErr" style="font-size:12.5px;color:var(--set);margin-top:4px"></div></div>
       <div><label for="trailIn">Paste a link (Google Maps, Apple Maps, AllTrails)</label>
@@ -206,6 +208,9 @@ body{font-weight:500}
 #findPanel .row button{border-radius:999px;background:var(--acc);border-color:var(--acc);color:var(--accInk);font-weight:700;padding:8px 16px}
 .lst button{border-radius:12px;background:var(--panel);font-weight:700}
 .lst small{font-weight:500}
+#btnMe{display:grid;place-items:center;padding:8px 10px}
+#btnMe.busy svg{animation:spin 1s linear infinite}
+#meGo{border:0;border-radius:999px;background:var(--acc);color:var(--accInk);font-weight:700;padding:10px 16px}
 .ext{flex:1;text-align:center;text-decoration:none;color:var(--acc);font-weight:700;font-size:13.5px;border:1px solid var(--line);border-radius:999px;padding:8px 10px;background:var(--panel)}
 #glNote{position:absolute;left:8px;right:8px;bottom:4px;z-index:2;font-size:10px;font-weight:600;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #hud{bottom:22px}
@@ -454,6 +459,7 @@ function drawMap(){ mapDirty=false; const g=mctx, dpr=window.devicePixelRatio||1
   if(E.sunrise!=null) ray(g,px,py,E.sunriseAz,"#f5c132",7,.65); if(E.sunset!=null) ray(g,px,py,E.sunsetAz,"#f0642a",7,.65);
   const sp=sunPos(S.t,S.lat,S.lon), mp=moonPos(S.t,S.lat,S.lon);
   if(mp.app>-0.8) ray(g,px,py,mp.az,"#1d8fb5",2.5,1); if(sp.app>-0.8) ray(g,px,py,sp.az,"#c99200",2.5,1);
+  if(me){ const [mx,my]=ll2s(me.lat,me.lon), r=me.acc/(40075016.686*Math.cos(me.lat*RAD)/(256*2**S.zoom)); if(r>9&&r<3000){ g.fillStyle="rgba(26,115,232,.13)"; g.strokeStyle="rgba(26,115,232,.5)"; g.lineWidth=1; g.beginPath(); g.arc(mx,my,r,0,7); g.fill(); g.stroke(); } g.fillStyle="#1a73e8"; g.strokeStyle="#fff"; g.lineWidth=2.5; g.beginPath(); g.arc(mx,my,7,0,7); g.fill(); g.stroke(); }
   if(S.tlat!=null){ const [tx,ty]=ll2s(S.tlat,S.tlon); g.strokeStyle="#111"; g.lineWidth=1.5; g.setLineDash([2,4]); g.beginPath(); g.moveTo(px,py); g.lineTo(tx,ty); g.stroke(); g.setLineDash([]); drawPin(g,tx,ty,"#16181d"); }
   drawPin(g,px,py,"#f0441a");
   if(ly==="relief"&&S.zoom>=8.5){ g.font="700 12px Manrope,sans-serif"; g.textBaseline="middle"; for(const p of PRESETS){ const [x,y]=ll2s(p[1],p[2]); if(x<-50||y<0||x>mapW||y>mapH) continue; g.fillStyle="#3a2a55"; g.beginPath(); g.arc(x,y,3,0,7); g.fill(); g.lineWidth=3; g.strokeStyle="rgba(255,255,255,.8)"; g.strokeText(p[0],x+7,y); g.fillText(p[0],x+7,y); } }
@@ -504,7 +510,7 @@ function horizonAt(az){ const h=T.horizon; if(!h) return -90; const f=mod(az,360
 function computeHorizon(){ const out=new Float32Array(720), y0=T.h0+S.eye;
   for(let i=0;i<720;i++){ const a=i/2*RAD, se=Math.sin(a), cn=Math.cos(a); let best=-0.5; for(let s=6;s<HALF[3];s*=1.05){ const h=hAt(se*s,cn*s); if(h<-1e8) break; const g=(h-y0)/s; if(g>best) best=g; } out[i]=Math.atan(best)*DEG; }
   T.horizon=out; }
-let terrTimer=0;
+let terrTimer=0, meUntil=0;
 function queueTerrain(){ clearTimeout(terrTimer); terrTimer=setTimeout(buildTerrain,350); }
 async function buildTerrain(){ const key=T.wantKey(); if(key===T.key) return; const my=++T.busy, lat0=S.lat, lon0=S.lon; $("glMsg").textContent="";
   const cosl=Math.max(Math.cos(lat0*RAD),0.05), L=[];
@@ -522,7 +528,7 @@ async function buildTerrain(){ const key=T.wantKey(); if(key===T.key) return; co
   T.L=L; T.lat0=lat0; T.lon0=lon0; T.key=key; T.h0=rs(L[0],0,0); let mx=-1e9; for(const r of L) for(let i=0;i<r.d.length;i++) if(r.d[i]>mx) mx=r.d[i]; T.maxH=mx;
   computeHorizon(); computeTerrainSun(); G.rebuild();
   const none=!DEM.live&&demResolve(10,Math.floor(lon2x(lon0)*1024),Math.floor(lat2y(lat0)*1024))===null&&mx<1;
-  $("glMsg").textContent=$("mapMsg").textContent=!DEM.live&&!DEM.bundled.size?"This file cannot reach map data from here. Claude's file viewer blocks it, so no terrain can load. Sun and moon times still work. Open the file in Safari or Chrome from a website, or on a computer.":none?"No terrain for this spot in the copy inside Claude, which only carries the Hawaiian Islands. Sun and moon times still work.":""; renderInfo(); renderGeo(); graphDirty=true; G.dirty=true; litDirty=true; }
+  const msg=!DEM.live&&!DEM.bundled.size?"This file cannot reach map data from here. Claude's file viewer blocks it, so no terrain can load. Sun and moon times still work. Open the file in Safari or Chrome from a website, or on a computer.":none?"No terrain for this spot in the copy inside Claude, which only carries the Hawaiian Islands. Sun and moon times still work.":""; $("glMsg").textContent=msg; if(msg||performance.now()>meUntil) $("mapMsg").textContent=msg; renderInfo(); renderGeo(); graphDirty=true; G.dirty=true; litDirty=true; }
 
 /* ============================== 3D view ============================== */
 const SKY=[ // sun altitude, zenith rgb, horizon rgb, glow rgb, sunlight rgb
@@ -858,6 +864,18 @@ $("btnScene").onclick=()=>{ if(!DEM.live){ $("glMsg").textContent="Satellite pho
 $("btnPaths").onclick=()=>{ S.paths=!S.paths; $("btnPaths").classList.toggle("on",S.paths); G.dirty=true; save(); };
 $("btnPinHere").onclick=()=>setPin(S.clat,S.clon);
 $("btnRecenter").onclick=()=>{ S.clat=S.lat; S.clon=S.lon; mapDirty=true; save(); };
+// current location: asked for only when tapped, used in the page and not stored apart from the pin itself
+let me=null, meBusy=false, meT=0;
+function meSay(t,ms){ clearTimeout(meT); meUntil=performance.now()+(ms||25000); $("mapMsg").textContent=t; if(ms) meT=setTimeout(()=>{ $("mapMsg").textContent=""; },ms); }
+function locate(){ if(meBusy) return; $("findPanel").classList.remove("on");
+  if(!window.isSecureContext||!navigator.geolocation){ meSay("Your location is not available here. Open the web version of the planner in Safari or Chrome.",6000); return; }
+  meBusy=true; $("btnMe").classList.add("busy"); meSay("Finding your location\u2026");
+  const end=()=>{ meBusy=false; $("btnMe").classList.remove("busy"); };
+  navigator.geolocation.getCurrentPosition(p=>{ end(); const c=p.coords; me={lat:c.latitude,lon:c.longitude,acc:c.accuracy}; S.zoom=Math.max(S.zoom,14); goTo(me.lat,me.lon);
+      const a=c.accuracy, d=a<1000?Math.round(a)+" m":(a/1000).toFixed(1)+" km"; meSay("Pin set to your location, accurate to about "+d+"."+(a>200?" Turn on Precise Location for a closer fix.":""),a>200?7000:3500); },
+    e=>{ end(); meSay(e.code===1?"Location access is off for this page. Allow it in your browser or phone settings, then tap again.":e.code===3?"Finding your location took too long. Try again with a clearer view of the sky.":"Your location could not be found. Check that Location Services is on, then try again.",8000); },
+    {enableHighAccuracy:true,timeout:20000,maximumAge:10000}); }
+$("btnMe").onclick=$("meGo").onclick=locate;
 $("btnTarget").onclick=()=>{ if(S.tlat==null){ const q=s2ll(mapW/2+ (Math.abs(ll2s(S.lat,S.lon)[0]-mapW/2)<30?60:0),mapH/2); S.tlat=q[0]; S.tlon=q[1]; } else { S.tlat=S.tlon=null; } targetMoved(); save(); };
 $("btnLayer").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Topo and satellite layers need live map access. They work when this page is hosted outside Claude."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } const o=["topo","sat","relief"]; S.layer=o[(o.indexOf(layer())+1)%3]; layerUi(); save(); };
 $("btnLabels").onclick=()=>{ if(!DEM.live){ $("mapMsg").textContent="Road and trail names need live map access. They work in the web version of the planner."; setTimeout(()=>$("mapMsg").textContent="",4500); return; } S.labels=!S.labels; layerUi(); save(); };
